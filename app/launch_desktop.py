@@ -31,10 +31,11 @@ ICON_PATH = os.path.join(APP_DIR, "ciel.ico")
 
 def start_flask():
     """Start the Flask server in a background thread."""
-    from app import app
+    from app import app, register_window_mode_callback
+    register_window_mode_callback(set_desktop_window_mode)
     app.run(host="0.0.0.0", port=FLASK_PORT, debug=False, use_reloader=False)
 
-def wait_for_flask(timeout=30):
+def wait_for_flask(timeout=60):
     """Wait until Flask is ready to serve requests."""
     start = time.time()
     while time.time() - start < timeout:
@@ -253,9 +254,70 @@ def on_window_closing():
     hide_ciel_window()
     return False
 
+def get_windows_work_area():
+    """Get the usable Windows desktop work area (excluding taskbar)."""
+    try:
+        import ctypes.wintypes
+        user32 = ctypes.windll.user32
+        rect = ctypes.wintypes.RECT()
+        # SPI_GETWORKAREA = 0x0030
+        if user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):
+            return rect.left, rect.top, rect.right, rect.bottom
+    except Exception:
+        pass
+    # Fallback to standard GetSystemMetrics
+    try:
+        user32 = ctypes.windll.user32
+        return 0, 0, user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+    except Exception:
+        return 0, 0, 1280, 800
+
+def set_desktop_window_mode(mode: str):
+    global window
+    if not window:
+        return
+    try:
+        left, top, right, bottom = get_windows_work_area()
+        work_w = right - left
+        work_h = bottom - top
+
+        if mode == "mini":
+            mini_w = 360
+            mini_h = min(560, work_h - 40)
+            pos_x = max(left + 16, right - mini_w - 20)
+            pos_y = max(top + 16, bottom - mini_h - 20)
+            window.restore()
+            window.resize(mini_w, mini_h)
+            window.move(pos_x, pos_y)
+            try:
+                window.on_top = True
+            except Exception:
+                pass
+        else:
+            full_w = min(1280, work_w - 40)
+            full_h = min(780, work_h - 50)
+            pos_x = left + max(16, (work_w - full_w) // 2)
+            pos_y = top + max(16, (work_h - full_h) // 2)
+            window.restore()
+            window.resize(full_w, full_h)
+            window.move(pos_x, pos_y)
+            try:
+                window.on_top = False
+            except Exception:
+                pass
+    except Exception as ex:
+        print("[WindowMode] Error changing mode:", ex)
+
 def launch_companion():
     try:
         req.post(f"{FLASK_URL}/api/system/launch_companion", timeout=2)
+    except Exception:
+        pass
+
+def toggle_mini_mode_from_tray():
+    show_ciel_window()
+    try:
+        req.post(f"{FLASK_URL}/api/system/window_mode", json={"mode": "mini"}, timeout=2)
     except Exception:
         pass
 
@@ -289,8 +351,9 @@ def create_tray_icon():
         img = Image.open(ICON_PATH)
         tray_menu = pystray.Menu(
             item("Show Ciel Studio", lambda icon, item: show_ciel_window(), default=True),
+            item("Mini Floating Orb", lambda icon, item: toggle_mini_mode_from_tray()),
             item("Hide to Tray", lambda icon, item: hide_ciel_window()),
-            item("Floating Companion HUD", lambda icon, item: launch_companion()),
+            item("Separate Companion Sidecar", lambda icon, item: launch_companion()),
             pystray.Menu.SEPARATOR,
             item("Wake Word (\"Hey Ciel\")", toggle_wake, checked=lambda item: is_wake_active()),
             item("Start with Windows", toggle_startup, checked=lambda item: is_startup_enabled()),
@@ -308,6 +371,7 @@ def setup_global_hotkeys():
         import keyboard
         keyboard.add_hotkey("ctrl+shift+space", toggle_ciel_window)
         keyboard.add_hotkey("ctrl+alt+space", toggle_ciel_window)
+        keyboard.add_hotkey("alt+m", toggle_mini_mode_from_tray)
     except Exception as e:
         print("[Hotkeys] Error registering global hotkeys:", e)
 
@@ -396,40 +460,45 @@ if __name__ == "__main__":
         tray_thread = threading.Thread(target=create_tray_icon, daemon=True)
         tray_thread.start()
 
+    left, top, right, bottom = get_windows_work_area()
+    work_w = right - left
+    work_h = bottom - top
+
     if is_companion:
         # Determine screen metrics for bottom-right taskbar companion placement
-        comp_w = 440
-        comp_h = 740
-        try:
-            user32 = ctypes.windll.user32
-            sw = user32.GetSystemMetrics(0)
-            sh = user32.GetSystemMetrics(1)
-            pos_x = max(20, sw - comp_w - 24)
-            pos_y = max(20, sh - comp_h - 64)
-        except Exception:
-            pos_x, pos_y = 800, 100
+        comp_w = 360
+        comp_h = min(560, work_h - 40)
+        pos_x = max(left + 16, right - comp_w - 20)
+        pos_y = max(top + 16, bottom - comp_h - 20)
 
         window = webview.create_window(
-            title="Ciel · Companion HUD",
+            title="Ciel · Floating Companion",
             url=f"{FLASK_URL}?v={int(time.time())}&mode=companion",
             width=comp_w,
             height=comp_h,
             x=pos_x,
             y=pos_y,
-            min_size=(380, 500),
+            min_size=(320, 480),
             resizable=True,
             on_top=True,
         )
         window.events.closing += full_clean_shutdown
     else:
-        # Open the desktop window (hidden if launched on Windows startup with --tray)
+        # Open desktop window fitted inside work area (never overflowing taskbar)
+        full_w = min(1280, work_w - 40)
+        full_h = min(780, work_h - 50)
+        pos_x = left + max(16, (work_w - full_w) // 2)
+        pos_y = top + max(16, (work_h - full_h) // 2)
+
         window = webview.create_window(
             title="Ciel",
             url=f"{FLASK_URL}?v={int(time.time())}",
-            maximized=not start_hidden,
-            width=1280,
-            height=800,
-            min_size=(800, 600),
+            maximized=False,
+            width=full_w,
+            height=full_h,
+            x=pos_x,
+            y=pos_y,
+            min_size=(800, 560),
             resizable=True,
             hidden=start_hidden,
         )

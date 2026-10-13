@@ -134,6 +134,9 @@
             <button class="voice-btn" id="btn-toggle-tts" title="Voice Responses TTS (Click to Toggle Sound)">
               <i class="fas fa-volume-up"></i>
             </button>
+            <button class="voice-btn" id="btn-toggle-continuous" title="Continuous Conversation: Hands-Free Follow-Up Window (Click to Toggle)">
+              <i class="fas fa-wave-square"></i>
+            </button>
           </div>
 
           <!-- Past Conversations Button -->
@@ -148,10 +151,23 @@
             <span>New Chat</span>
           </button>
 
+          <!-- Mini Floating Orb Companion Toggle -->
+          <button class="session-selector-btn" id="btn-toggle-mini-mode" title="Switch to Mini Floating Orb Companion (Alt+M)">
+            <i class="fas fa-compress-alt" style="color: var(--cyan);"></i>
+            <span>Mini Orb</span>
+          </button>
+
           <!-- Floating Companion Sidecar (JARVIS) -->
           <button class="session-selector-btn companion-btn" id="btn-launch-companion" title="Launch Floating Desktop Companion Sidecar">
             <i class="fas fa-window-restore" style="color: var(--cyan);"></i>
             <span>Companion</span>
+          </button>
+
+          <!-- Long-Term Persistent Memory -->
+          <button class="session-selector-btn" id="btn-open-memory" title="View & Manage Master's Long-Term Memory">
+            <i class="fas fa-brain" style="color: #f59e0b;"></i>
+            <span>Memory</span>
+            <span class="badge-count" id="memory-count-badge" style="font-size: 10px; background: rgba(245, 158, 11, 0.2); color: #f59e0b; padding: 1px 6px; border-radius: 10px; border: 1px solid rgba(245, 158, 11, 0.4);">0</span>
           </button>
 
           <!-- Safe Shutdown -->
@@ -205,6 +221,20 @@
 
           <!-- Composer Box with Border Beam & Voice Glow (Libraries.dev) -->
           <div class="chat-composer-box" id="chat-composer-box">
+            <!-- Screen Snippet Attachment Bar -->
+            <div class="composer-attachment-bar" id="composer-attachment-bar" style="display: none;">
+              <div class="attachment-pill">
+                <img id="attachment-thumb" src="" alt="Screen Snippet">
+                <span class="attachment-title"><i class="fas fa-desktop"></i> Screen Snippet Attached</span>
+                <button class="attachment-remove-btn" id="btn-remove-attachment" title="Remove attachment"><i class="fas fa-times"></i></button>
+              </div>
+            </div>
+            <!-- Continuous Voice Follow-up Listening Banner -->
+            <div class="voice-followup-strip" id="voice-followup-strip" style="display: none;">
+              <div class="followup-wave"><span></span><span></span><span></span><span></span><span></span></div>
+              <span class="followup-text">Listening for follow-up... (speak naturally, <span id="followup-timer-sec">6</span>s)</span>
+              <button class="followup-cancel-btn" id="btn-cancel-followup" title="Finish voice window"><i class="fas fa-times"></i></button>
+            </div>
             <div class="voice-glow-beam" id="voice-glow-beam"></div>
             <div class="composer-glass has-border-beam" id="composer-glass">
               <div class="border-beam-glow" id="composer-border-beam"></div>
@@ -225,6 +255,9 @@
                 </div>
 
                 <div class="composer-btn-group">
+                  <button class="composer-icon-btn" id="btn-snip-screen" title="Screen Snip & Vision (Capture & Analyze Screen)">
+                    <i class="fas fa-camera"></i>
+                  </button>
                   <button class="composer-icon-btn" id="btn-composer-mic" title="Voice Dictation">
                     <i class="fas fa-microphone"></i>
                   </button>
@@ -511,6 +544,50 @@
                 <button class="ide-action-btn" id="btn-diff-to-primitive"><i class="fas fa-shapes"></i> Vectorize in Primitive</button>
               </div>
             </div>
+
+            <!-- Moved to Diffusion View: Studio Art History & Doodle Pad -->
+            <!-- Studio Art History Gallery -->
+              <div class="diff-history-section" id="diff-history-section" style="margin-top: 18px;">
+                <div class="diff-history-header" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                  <span style="font-size: 12px; font-weight: 600; color: #fff;"><i class="fas fa-images" style="color: var(--cyan);"></i> Recent Studio Creations</span>
+                  <button class="btn-refresh-history" id="btn-refresh-diff-history" title="Refresh Gallery" style="background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 12px;"><i class="fas fa-sync-alt"></i></button>
+                </div>
+                <div class="diff-history-track" id="diff-history-track">
+                  <!-- Dynamically populated thumbnails -->
+                </div>
+              </div>
+
+              <!-- Interactive Canvas Doodle Pad (Sketch to Anime) -->
+              <div class="diff-doodle-section" id="diff-doodle-section" style="margin-top: 22px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.08);">
+                <div class="section-title-group" style="margin-bottom: 12px;">
+                  <h3 style="font-size: 14px; margin: 0 0 4px 0;"><i class="fas fa-paint-brush" style="color: #ec4899;"></i> Interactive Doodle Pad (Sketch to Anime)</h3>
+                  <p style="font-size: 11px; margin: 0; color: var(--text-muted);">Sketch a stick figure or layout below, then let Ciel synthesize high-quality anime artwork from your drawing!</p>
+                </div>
+                <div class="doodle-workbench" style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start;">
+                  <div class="doodle-canvas-card" style="background: rgba(0,0,0,0.3); padding: 10px; border-radius: var(--r-md); border: 1px solid rgba(255,255,255,0.08);">
+                    <canvas id="doodle-canvas" width="480" height="480" style="width: 100%; aspect-ratio: 1; background: #ffffff; border-radius: 6px; cursor: crosshair; display: block;"></canvas>
+                    <div class="doodle-toolbar" style="display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap;">
+                      <div style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-secondary);">
+                        <label>Color:</label>
+                        <input type="color" id="doodle-color" value="#000000" style="width: 24px; height: 24px; border: none; background: none; cursor: pointer; padding: 0;">
+                      </div>
+                      <div style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-secondary);">
+                        <label>Size:</label>
+                        <input type="range" id="doodle-size" min="2" max="32" value="6" style="width: 70px;">
+                      </div>
+                      <button class="ide-action-btn secondary" id="btn-doodle-eraser" style="padding: 2px 8px; font-size: 11px;"><i class="fas fa-eraser"></i> Eraser</button>
+                      <button class="ide-action-btn secondary" id="btn-doodle-clear" style="padding: 2px 8px; font-size: 11px;"><i class="fas fa-trash-alt"></i> Clear</button>
+                    </div>
+                  </div>
+                  <div class="doodle-controls-card" style="display: flex; flex-direction: column; gap: 8px;">
+                    <label style="font-size: 11px; color: var(--text-secondary); font-weight: 600;">Artwork Prompt for Doodle</label>
+                    <textarea class="textarea-styled" id="doodle-prompt" rows="4" placeholder="e.g. 1girl, silver hair, glowing blue eyes, anime cyberpunk city background, vibrant lighting, highly detailed"></textarea>
+                    <button class="ide-action-btn primary" id="btn-doodle-generate" style="background: linear-gradient(135deg, #ec4899, #8b5cf6); color: #fff; padding: 8px 14px; font-size: 12px; font-weight: 600; border-radius: 6px; border: none; cursor: pointer;">
+                      <i class="fas fa-wand-magic-sparkles"></i> Synthesize Anime from Doodle
+                    </button>
+                  </div>
+                </div>
+              </div>
           </div>
         </section>
 
@@ -603,6 +680,77 @@
 
       </div>
     </main>
+
+    <!-- ==========================================
+         MINI FLOATING ORB COMPANION WIDGET
+         ========================================== -->
+    <div class="mini-orb-widget" id="mini-orb-widget">
+      <!-- Mini Header -->
+      <div class="mini-widget-header">
+        <div class="mini-header-brand">
+          <div class="mini-brand-dot" id="mini-brand-dot"></div>
+          <span class="mini-brand-title">CIEL · COMPANION</span>
+          <span class="mini-state-badge" id="mini-state-badge">Breathing</span>
+        </div>
+        <div class="mini-header-actions">
+          <button class="voice-btn mini-btn" id="btn-mini-wake" title="Wake Word 'Hey Ciel' (Click to Toggle)">
+            <i class="fas fa-ear-listen"></i>
+          </button>
+          <button class="voice-btn mini-btn" id="btn-mini-tts" title="Voice Responses TTS (Click to Toggle)">
+            <i class="fas fa-volume-up"></i>
+          </button>
+          <button class="mini-btn-expand" id="btn-mini-expand" title="Expand to Full Studio Workstation (Alt+M)">
+            <i class="fas fa-expand-alt"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mini Core Visualizer -->
+      <div class="mini-core-stage" id="mini-core-stage" title="Ciel Living Thinking Core · Click to cycle cognitive state">
+        <div class="mini-core-orb-wrap">
+          <canvas id="ciel-mini-core-canvas" width="72" height="72"></canvas>
+          <img src="/static/favicon.png?v=8.0" alt="Ciel Emblem" class="mini-core-emblem">
+        </div>
+        <div class="mini-wave-bars" id="mini-wave-bars">
+          <span class="m-wave"></span>
+          <span class="m-wave"></span>
+          <span class="m-wave"></span>
+          <span class="m-wave"></span>
+          <span class="m-wave"></span>
+        </div>
+      </div>
+
+      <!-- Mini Conversation Feed -->
+      <div class="mini-chat-feed" id="mini-chat-feed">
+        <div class="mini-msg assistant">
+          <div class="mini-msg-bubble">
+            Master, I am here. Speak or type to me anytime.
+          </div>
+        </div>
+      </div>
+
+      <!-- Mini Quick Directives Strip -->
+      <div class="mini-quick-chips">
+        <button class="mini-chip" data-cmd="What's on my screen?"><i class="fas fa-desktop"></i> Screen</button>
+        <button class="mini-chip" data-cmd="Start focus mode"><i class="fas fa-moon"></i> Focus</button>
+        <button class="mini-chip" data-cmd="Draw anime art of silver hair girl"><i class="fas fa-palette"></i> Draw</button>
+        <button class="mini-chip" data-cmd="Tell me a funny programming joke"><i class="fas fa-laugh"></i> Joke</button>
+      </div>
+
+      <!-- Mini Composer Bar -->
+      <div class="mini-composer-bar">
+        <button class="mini-composer-mic" id="btn-mini-snip" title="Screen Snip & Vision">
+          <i class="fas fa-camera"></i>
+        </button>
+        <button class="mini-composer-mic" id="btn-mini-mic" title="Voice Input (Click to speak)">
+          <i class="fas fa-microphone"></i>
+        </button>
+        <input type="text" class="mini-composer-input" id="mini-chat-input" placeholder="Ask Ciel anything..." autocomplete="off">
+        <button class="mini-composer-send" id="btn-mini-send" title="Send Directive">
+          <i class="fas fa-paper-plane"></i>
+        </button>
+      </div>
+    </div>
   </div>
 
   <!-- ==========================================
@@ -746,5 +894,43 @@
       animation: pulseRec 1s infinite;
     }
   </style>
+
+  <!-- ==========================================
+       LONG-TERM PERSISTENT MEMORY MODAL
+       ========================================== -->
+  <div class="modal-overlay" id="memory-modal">
+    <div class="modal-content glass-card" style="max-width: 640px; width: 92%;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <i class="fas fa-brain" style="color: #f59e0b; font-size: 18px;"></i>
+          <h3 style="margin: 0; font-size: 16px;">Master's Long-Term Persistent Memory</h3>
+        </div>
+        <button class="modal-close" id="btn-close-memory">&times;</button>
+      </div>
+      <p style="font-size: 12px; color: var(--text-muted); margin: 6px 0 14px;">
+        Key facts, coding preferences, and workstation rules Ciel automatically remembers across all future sessions.
+      </p>
+      
+      <!-- Add Memory Form -->
+      <div class="memory-add-bar" style="display: flex; gap: 8px; margin-bottom: 12px;">
+        <input type="text" id="memory-input-fact" class="input-styled" placeholder="e.g. Master prefers clean Python with type annotations..." style="flex: 1;">
+        <select id="memory-select-cat" class="input-styled" style="width: 120px;">
+          <option value="preference">Preference</option>
+          <option value="project">Project</option>
+          <option value="system">Workstation</option>
+          <option value="personal">Personal</option>
+        </select>
+        <button class="ide-action-btn primary" id="btn-save-memory-fact" style="background: #f59e0b; color: #000; font-weight: 600; padding: 0 14px; border: none; border-radius: 6px; cursor: pointer;">
+          <i class="fas fa-plus"></i> Save
+        </button>
+      </div>
+
+      <!-- Memory List -->
+      <div class="memory-list-scroll" id="memory-list-scroll" style="max-height: 340px; overflow-y: auto; margin-top: 10px; display: flex; flex-direction: column; gap: 8px;">
+        <!-- Populated dynamically -->
+      </div>
+    </div>
+  </div>
+
 </body>
 </html>

@@ -10,6 +10,11 @@
   // --- Global Application State ---
   const state = {
     activeView: 'chat',
+    isMiniMode: false,
+    attachedImage: null,
+    continuousVoice: false,
+    followupTimer: null,
+    memories: [],
     currentChatId: 'chat_' + Date.now(),
     messages: [],
     models: [],
@@ -186,6 +191,7 @@
 
   // --- Living Core State Engine (Jakub Antalik Thinking Orbs) ---
   let mainThinkingOrb = null;
+  let miniThinkingOrb = null;
   const pickerOrbInstances = [];
 
   const CORE_STATE_MAP = {
@@ -215,6 +221,18 @@
       mainThinkingOrb.setState(config.state);
       mainThinkingOrb.setTint(customTint || config.tint);
     }
+    if (miniThinkingOrb) {
+      miniThinkingOrb.setState(config.state);
+      miniThinkingOrb.setTint(customTint || config.tint);
+    }
+    const miniBadge = $('mini-state-badge');
+    if (miniBadge) {
+      miniBadge.textContent = config.state;
+      if (config.tint) {
+        miniBadge.style.color = `rgb(${config.tint.r}, ${config.tint.g}, ${config.tint.b})`;
+        miniBadge.style.borderColor = `rgba(${config.tint.r}, ${config.tint.g}, ${config.tint.b}, 0.4)`;
+      }
+    }
 
     updateOrbStateUI(config.state);
   }
@@ -234,6 +252,381 @@
     }
     if ($('ciel-orb-dot')) $('ciel-orb-dot').title = `Cognitive State: ${info.label}`;
     if ($('ciel-core-wrapper')) $('ciel-core-wrapper').title = `Ciel Living Core · ${info.label} (${info.desc})`;
+  }
+
+  
+  function initMiniThinkingOrb() {
+    const canvas = $('ciel-mini-core-canvas');
+    if (!canvas || typeof ThinkingOrb === 'undefined') return;
+    try {
+      miniThinkingOrb = new ThinkingOrb(canvas, {
+        size: 72,
+        state: 'breathing',
+        dark: true,
+        tint: { r: 56, g: 189, b: 248 }
+      });
+    } catch (e) {
+      console.warn('[MiniThinkingOrb Init Error]', e);
+    }
+  }
+
+  function renderMiniMessage(msg) {
+    const miniFeed = $('mini-chat-feed');
+    if (!miniFeed) return null;
+    const role = msg.role === 'user' ? 'user' : 'assistant';
+    const miniRow = document.createElement('div');
+    miniRow.className = `mini-msg ${role}`;
+    miniRow.id = `mini-msg-${msg.id || Date.now()}`;
+    const bubble = document.createElement('div');
+    bubble.className = 'mini-msg-bubble';
+    bubble.textContent = msg.content || (msg.role === 'user' ? '' : 'Thinking...');
+    miniRow.appendChild(bubble);
+    miniFeed.appendChild(miniRow);
+    miniFeed.scrollTop = miniFeed.scrollHeight;
+    return miniRow;
+  }
+
+  async function toggleMiniMode(forceState = null) {
+    if (typeof forceState === 'boolean') {
+      state.isMiniMode = forceState;
+    } else {
+      state.isMiniMode = !state.isMiniMode;
+    }
+
+    document.body.classList.toggle('mini-mode', state.isMiniMode);
+
+    const toggleBtn = $('btn-toggle-mini-mode');
+    if (toggleBtn) {
+      if (state.isMiniMode) {
+        toggleBtn.innerHTML = `<i class="fas fa-expand-alt" style="color: var(--cyan);"></i><span>Full Studio</span>`;
+        toggleBtn.title = "Expand to Full Studio Workstation (Alt+M)";
+      } else {
+        toggleBtn.innerHTML = `<i class="fas fa-compress-alt" style="color: var(--cyan);"></i><span>Mini Orb</span>`;
+        toggleBtn.title = "Switch to Mini Floating Orb Companion (Alt+M)";
+      }
+    }
+
+    // Call backend PyWebView window resizer if native desktop
+    const targetMode = state.isMiniMode ? 'mini' : 'full';
+    try {
+      await fetch('/api/system/window_mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: targetMode })
+      });
+    } catch (e) {}
+
+    showToast(state.isMiniMode ? 'Switched to Mini Floating Orb' : 'Switched to Full Studio Workstation', 'info');
+  }
+
+  
+  // ─── SCREEN SNIPPING & MULTIMODAL VISION SUITE ───
+  async function captureScreenSnip() {
+    showToast('Capturing workstation screen...', 'info');
+    try {
+      const res = await fetch('/api/vision/capture', { method: 'POST' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (data.status === 'success' && data.image_b64) {
+        state.attachedImage = data.image_b64;
+        const bar = $('composer-attachment-bar');
+        const thumb = $('attachment-thumb');
+        if (bar && thumb) {
+          thumb.src = data.thumbnail_b64 || data.image_b64;
+          bar.style.display = 'flex';
+        }
+        showToast('Screen snip attached! Ask a question or press Enter.', 'success');
+        const input = $('chat-input');
+        if (input) {
+          if (!input.value.trim()) {
+            input.placeholder = "Ask Ciel about this screenshot, or press Enter to analyze...";
+          }
+          input.focus();
+        }
+      } else {
+        showToast(data.message || 'Capture failed', 'error');
+      }
+    } catch (e) {
+      showToast('Screen capture error: ' + e.message, 'error');
+    }
+  }
+
+  function removeAttachment() {
+    state.attachedImage = null;
+    const bar = $('composer-attachment-bar');
+    if (bar) bar.style.display = 'none';
+    const input = $('chat-input');
+    if (input) {
+      input.placeholder = "Ask Ciel anything, execute commands, run tools, or write code...";
+    }
+  }
+
+  // ─── CONTINUOUS VOICE CONVERSATION SUITE ───
+  function initContinuousVoice() {
+    const saved = localStorage.getItem('ciel_continuous_voice');
+    state.continuousVoice = (saved === 'true');
+    const btn = $('btn-toggle-continuous');
+    if (btn) btn.classList.toggle('active', state.continuousVoice);
+  }
+
+  function toggleContinuousVoice() {
+    state.continuousVoice = !state.continuousVoice;
+    localStorage.setItem('ciel_continuous_voice', state.continuousVoice ? 'true' : 'false');
+    const btn = $('btn-toggle-continuous');
+    if (btn) btn.classList.toggle('active', state.continuousVoice);
+    showToast(state.continuousVoice ? 'Continuous Voice ON (6s follow-up window)' : 'Continuous Voice OFF', 'info');
+  }
+
+  function startVoiceFollowupWindow() {
+    if (!state.continuousVoice || state.isListening) return;
+    cancelVoiceFollowupWindow();
+
+    const strip = $('voice-followup-strip');
+    const secSpan = $('followup-timer-sec');
+    if (strip) strip.style.display = 'flex';
+    setCoreState('listening');
+
+    let secondsLeft = 6;
+    if (secSpan) secSpan.textContent = secondsLeft;
+
+    state.followupTimer = setInterval(() => {
+      secondsLeft -= 1;
+      if (secSpan) secSpan.textContent = secondsLeft;
+      if (secondsLeft <= 0) {
+        cancelVoiceFollowupWindow();
+      }
+    }, 1000);
+  }
+
+  function cancelVoiceFollowupWindow() {
+    if (state.followupTimer) {
+      clearInterval(state.followupTimer);
+      state.followupTimer = null;
+    }
+    const strip = $('voice-followup-strip');
+    if (strip) strip.style.display = 'none';
+    if (!state.isListening && !state.isGenerating) {
+      setCoreState('breathing');
+    }
+  }
+
+  // ─── PERSISTENT LONG-TERM MEMORY SUITE ───
+  async function loadMemories() {
+    try {
+      const res = await fetch('/api/memory');
+      if (!res.ok) return;
+      const data = await res.json();
+      state.memories = data.memories || [];
+      const badge = $('memory-count-badge');
+      if (badge) badge.textContent = state.memories.length;
+      renderMemoriesList();
+    } catch (e) {
+      console.warn('[Memory] Load error:', e);
+    }
+  }
+
+  function renderMemoriesList() {
+    const container = $('memory-list-scroll');
+    if (!container) return;
+    if (!state.memories.length) {
+      container.innerHTML = '<div class="text-muted" style="text-align: center; padding: 20px; font-size: 12px;">No stored memories yet. Ciel learns facts automatically as you talk or when you save them above.</div>';
+      return;
+    }
+    container.innerHTML = state.memories.map(m => `
+      <div class="memory-card" id="mem-card-${m.id}">
+        <div class="memory-card-body">
+          <span class="memory-cat-badge">${escapeHtml(m.category || 'general')}</span>
+          <span class="memory-fact-text">${escapeHtml(m.fact || '')}</span>
+          <span style="font-size: 9px; color: var(--text-muted);">${escapeHtml(m.created_at || '')}</span>
+        </div>
+        <button class="memory-delete-btn" onclick="deleteMemoryFact('${m.id}')" title="Delete memory">
+          <i class="fas fa-trash-alt"></i>
+        </button>
+      </div>
+    `).join('');
+  }
+
+  window.deleteMemoryFact = async function(id) {
+    try {
+      const res = await fetch('/api/memory/' + id, { method: 'DELETE' });
+      if (res.ok) {
+        showToast('Memory forgotten', 'info');
+        loadMemories();
+      }
+    } catch (e) {
+      showToast('Failed to delete memory', 'error');
+    }
+  };
+
+  async function addMemoryFact() {
+    const input = $('memory-input-fact');
+    const select = $('memory-select-cat');
+    const fact = (input ? input.value : '').trim();
+    const category = select ? select.value : 'general';
+    if (!fact) return;
+
+    try {
+      const res = await fetch('/api/memory', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fact, category })
+      });
+      if (res.ok) {
+        input.value = '';
+        showToast('Fact committed to persistent memory', 'success');
+        loadMemories();
+      }
+    } catch (e) {
+      showToast('Failed to save memory: ' + e, 'error');
+    }
+  }
+
+  // ─── DIFFUSION STUDIO HISTORY & DOODLE SUITE ───
+  async function loadDiffusionHistory() {
+    const track = $('diff-history-track');
+    if (!track) return;
+    try {
+      const res = await fetch('/api/diffusion/history');
+      if (!res.ok) return;
+      const data = await res.json();
+      const images = data.images || [];
+      if (!images.length) {
+        track.innerHTML = '<span style="font-size: 11px; color: var(--text-muted); padding: 10px;">No artworks generated yet.</span>';
+        return;
+      }
+      track.innerHTML = images.map(img => `
+        <div class="diff-history-card" title="${img.filename} (${img.timestamp})" onclick="selectHistoryImage('${img.url}', '${img.filename}')">
+          <img src="${img.url}" loading="lazy" alt="Generated Artwork" />
+        </div>
+      `).join('');
+    } catch (e) {
+      console.warn('[DiffHistory] Error:', e);
+    }
+  }
+
+  window.selectHistoryImage = function(url, filename) {
+    state.diffusion.imageUrl = url;
+    state.diffusion.imagePath = filename;
+    const container = $('diff-result-container');
+    if (container) {
+      container.innerHTML = `<img src="${url}" alt="Selected Creation" style="max-width: 100%; max-height: 480px; object-fit: contain; border-radius: var(--r-md); box-shadow: 0 0 24px rgba(0,0,0,0.6);" />`;
+    }
+    const actions = $('diff-actions-bar');
+    if (actions) actions.style.display = 'flex';
+    document.querySelectorAll('.diff-history-card').forEach(c => {
+      c.classList.toggle('active', c.querySelector('img') && c.querySelector('img').src.includes(filename));
+    });
+    showToast('Loaded: ' + filename, 'info');
+  };
+
+  // Interactive HTML5 Doodle Canvas
+  let doodleCtx = null;
+  let isDoodling = false;
+  let doodleIsEraser = false;
+
+  function initDoodleCanvas() {
+    const canvas = $('doodle-canvas');
+    if (!canvas) return;
+    doodleCtx = canvas.getContext('2d');
+    
+    // Fill white background
+    doodleCtx.fillStyle = '#ffffff';
+    doodleCtx.fillRect(0, 0, canvas.width, canvas.height);
+
+    function getDoodlePos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: (clientX - rect.left) * scaleX,
+        y: (clientY - rect.top) * scaleY
+      };
+    }
+
+    function startDoodle(e) {
+      e.preventDefault();
+      isDoodling = true;
+      const pos = getDoodlePos(e);
+      doodleCtx.beginPath();
+      doodleCtx.moveTo(pos.x, pos.y);
+    }
+
+    function drawDoodle(e) {
+      if (!isDoodling) return;
+      e.preventDefault();
+      const pos = getDoodlePos(e);
+      const color = doodleIsEraser ? '#ffffff' : ($('doodle-color') ? $('doodle-color').value : '#000000');
+      const size = $('doodle-size') ? parseInt($('doodle-size').value, 10) : 6;
+
+      doodleCtx.strokeStyle = color;
+      doodleCtx.lineWidth = size;
+      doodleCtx.lineCap = 'round';
+      doodleCtx.lineJoin = 'round';
+      doodleCtx.lineTo(pos.x, pos.y);
+      doodleCtx.stroke();
+    }
+
+    function stopDoodle() {
+      isDoodling = false;
+    }
+
+    canvas.addEventListener('mousedown', startDoodle);
+    canvas.addEventListener('mousemove', drawDoodle);
+    canvas.addEventListener('mouseup', stopDoodle);
+    canvas.addEventListener('mouseleave', stopDoodle);
+
+    canvas.addEventListener('touchstart', startDoodle, { passive: false });
+    canvas.addEventListener('touchmove', drawDoodle, { passive: false });
+    canvas.addEventListener('touchend', stopDoodle);
+
+    if ($('btn-doodle-eraser')) {
+      $('btn-doodle-eraser').addEventListener('click', () => {
+        doodleIsEraser = !doodleIsEraser;
+        $('btn-doodle-eraser').classList.toggle('active', doodleIsEraser);
+      });
+    }
+
+    if ($('btn-doodle-clear')) {
+      $('btn-doodle-clear').addEventListener('click', () => {
+        doodleCtx.fillStyle = '#ffffff';
+        doodleCtx.fillRect(0, 0, canvas.width, canvas.height);
+        showToast('Doodle canvas cleared', 'info');
+      });
+    }
+
+    if ($('btn-doodle-generate')) {
+      $('btn-doodle-generate').addEventListener('click', async () => {
+        const promptInput = $('doodle-prompt');
+        const prompt = (promptInput ? promptInput.value : '').trim() || 'anime character, vibrant lighting, masterpiece';
+        const model = $('diff-model-select') ? $('diff-model-select').value : 'counterfeit-v3';
+        const b64 = canvas.toDataURL('image/png');
+
+        showToast('Synthesizing anime illustration from doodle...', 'info');
+        setCoreState('solving');
+
+        try {
+          const res = await fetch('/api/diffusion/doodle', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ doodle_b64: b64, prompt, image_model: model })
+          });
+          const data = await res.json();
+          setCoreState('breathing');
+          if (data.status === 'success' && data.url) {
+            showToast('Artwork synthesized successfully!', 'success');
+            selectHistoryImage(data.url, data.filename);
+            loadDiffusionHistory();
+          } else {
+            showToast(data.message || 'Generation failed', 'error');
+          }
+        } catch (e) {
+          setCoreState('breathing');
+          showToast('Doodle synthesis error: ' + e, 'error');
+        }
+      });
+    }
   }
 
   function initThinkingOrb() {
@@ -431,7 +824,11 @@
       ? `<div class="msg-avatar user"><i class="fas fa-user"></i></div>`
       : `<div class="msg-avatar ciel"><img src="/static/favicon.png?v=8.0" alt="Ciel"></div>`;
 
-    const formattedContent = renderMarkdownSafely(msg.content || '');
+    let imgHtml = '';
+    if (msg.image) {
+      imgHtml = `<img src="${msg.image}" alt="Attached Screen Snippet" style="max-width: 280px; max-height: 180px; object-fit: contain; border-radius: 8px; margin-bottom: 8px; border: 1px solid rgba(56, 189, 248, 0.4); display: block;" />`;
+    }
+    const formattedContent = imgHtml + renderMarkdownSafely(msg.content || '');
 
     let toolCallsHtml = '';
     if (msg.toolCalls && msg.toolCalls.length) {
@@ -475,6 +872,7 @@
 
     feed.appendChild(row);
     feed.scrollTop = feed.scrollHeight;
+    renderMiniMessage(msg);
     return row;
   }
 
@@ -547,10 +945,12 @@
     input.value = '';
     input.style.height = 'auto';
 
-    // Add user message to UI
-    const userMsg = { id: Date.now(), role: 'user', content: text };
+    // Add user message to UI (with optional screen snip attachment)
+    const attachedImg = state.attachedImage;
+    const userMsg = { id: Date.now(), role: 'user', content: text, image: attachedImg };
     state.messages.push(userMsg);
     renderMessage(userMsg);
+    removeAttachment();
 
     // Prepare Ciel response placeholder
     const cielMsgId = Date.now() + 1;
@@ -582,6 +982,7 @@
         },
         body: JSON.stringify({
           messages: state.messages.filter(m => !m.wasAborted && (m.role !== 'ciel' || (m.content && m.content.trim()))).map(m => ({ role: m.role === 'ciel' ? 'assistant' : 'user', content: m.content })), 
+          images: attachedImg ? [attachedImg] : [],
           model: state.selectedModel,
           agent_mode: state.agentMode,
           active_code: activeCode,
@@ -624,6 +1025,15 @@
               cielMsg.content += data.content;
               msgBody.innerHTML = renderMarkdownSafely(cielMsg.content);
               $('chat-feed').scrollTop = $('chat-feed').scrollHeight;
+              const miniMsgRow = $('mini-msg-' + cielMsgId);
+              if (miniMsgRow) {
+                const miniBubble = miniMsgRow.querySelector('.mini-msg-bubble');
+                if (miniBubble) {
+                  miniBubble.textContent = cielMsg.content;
+                  const miniFeed = $('mini-chat-feed');
+                  if (miniFeed) miniFeed.scrollTop = miniFeed.scrollHeight;
+                }
+              }
             }
 
             // Handle tool execution result
@@ -823,7 +1233,7 @@
       if (data.status === 'success' && data.audio_url && (force || state.ttsEnabled || state.wakeActive)) {
         const audio = new Audio(data.audio_url);
         state.currentAudio = audio;
-        audio.onended = () => { if (state.currentAudio === audio) state.currentAudio = null; };
+        audio.onended = () => { if (state.currentAudio === audio) state.currentAudio = null; if (state.continuousVoice) startVoiceFollowupWindow(); };
         audio.play().catch(e => console.warn('Audio play prevented:', e));
       }
     } catch (e) {
@@ -836,6 +1246,8 @@
     state.ttsEnabled = (saved === 'true');
     const btn = $('btn-toggle-tts');
     if (btn) btn.classList.toggle('active', state.ttsEnabled);
+    const miniBtn = $('btn-mini-tts');
+    if (miniBtn) miniBtn.classList.toggle('active', state.ttsEnabled);
   }
 
   function toggleTts() {
@@ -993,6 +1405,10 @@
       if (micBtn) micBtn.classList.remove('recording');
       const compMicBtn = $('btn-composer-mic');
       if (compMicBtn) compMicBtn.classList.remove('recording');
+      const miniMicBtn = $('btn-mini-mic');
+      if (miniMicBtn) miniMicBtn.classList.remove('recording');
+      const miniWave = $('mini-wave-bars');
+      if (miniWave) miniWave.classList.remove('active');
       showToast('Voice input stopped', 'info');
       // Resume wake word detection if it was enabled
       fetch('/api/voice/resume_wake', { method: 'POST' }).catch(() => {});
@@ -1012,6 +1428,10 @@
     if (micBtn) micBtn.classList.add('recording');
     const compMicBtn = $('btn-composer-mic');
     if (compMicBtn) compMicBtn.classList.add('recording');
+    const miniMicBtn = $('btn-mini-mic');
+    if (miniMicBtn) miniMicBtn.classList.add('recording');
+    const miniWave = $('mini-wave-bars');
+    if (miniWave) miniWave.classList.add('active');
 
     try {
       const res = await fetch('/api/voice/listen_once', { 
@@ -1041,6 +1461,10 @@
       if (voiceModal) voiceModal.classList.remove('active');
       if (micBtn) micBtn.classList.remove('recording');
       if (compMicBtn) compMicBtn.classList.remove('recording');
+      const miniMicBtnFin = $('btn-mini-mic');
+      if (miniMicBtnFin) miniMicBtnFin.classList.remove('recording');
+      const miniWaveFin = $('mini-wave-bars');
+      if (miniWaveFin) miniWaveFin.classList.remove('active');
     }
   }
 
@@ -1056,6 +1480,13 @@
       btn.classList.toggle('active', state.wakeActive);
       btn.title = state.wakeActive 
         ? "Wake Word 'Hey Ciel': ACTIVE (Click to Pause)" 
+        : "Wake Word 'Hey Ciel': PAUSED (Click to Activate)";
+    }
+    const miniWakeBtn = $('btn-mini-wake');
+    if (miniWakeBtn) {
+      miniWakeBtn.classList.toggle('active', state.wakeActive);
+      miniWakeBtn.title = state.wakeActive
+        ? "Wake Word 'Hey Ciel': ACTIVE (Click to Pause)"
         : "Wake Word 'Hey Ciel': PAUSED (Click to Activate)";
     }
   }
@@ -2293,6 +2724,114 @@
       $('orb-picker-modal').addEventListener('click', (e) => {
         if (e.target === $('orb-picker-modal')) $('orb-picker-modal').classList.remove('active');
       });
+    }
+
+    // Mini Floating Orb Companion Controls
+    initMiniThinkingOrb();
+
+    // Extended Features Hookup
+    initContinuousVoice();
+    loadMemories();
+    loadDiffusionHistory();
+    initDoodleCanvas();
+
+    if ($('btn-snip-screen')) $('btn-snip-screen').addEventListener('click', captureScreenSnip);
+    if ($('btn-mini-snip')) $('btn-mini-snip').addEventListener('click', captureScreenSnip);
+    if ($('btn-remove-attachment')) $('btn-remove-attachment').addEventListener('click', removeAttachment);
+
+    if ($('btn-toggle-continuous')) $('btn-toggle-continuous').addEventListener('click', toggleContinuousVoice);
+    if ($('btn-cancel-followup')) $('btn-cancel-followup').addEventListener('click', cancelVoiceFollowupWindow);
+
+    if ($('btn-open-memory')) $('btn-open-memory').addEventListener('click', () => {
+      loadMemories();
+      const modal = $('memory-modal');
+      if (modal) modal.classList.add('active');
+    });
+    if ($('btn-close-memory')) $('btn-close-memory').addEventListener('click', () => {
+      const modal = $('memory-modal');
+      if (modal) modal.classList.remove('active');
+    });
+    if ($('btn-save-memory-fact')) $('btn-save-memory-fact').addEventListener('click', addMemoryFact);
+    if ($('memory-input-fact')) {
+      $('memory-input-fact').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          addMemoryFact();
+        }
+      });
+    }
+    if ($('memory-modal')) {
+      $('memory-modal').addEventListener('click', (e) => {
+        if (e.target === $('memory-modal')) $('memory-modal').classList.remove('active');
+      });
+    }
+
+    if ($('btn-refresh-diff-history')) $('btn-refresh-diff-history').addEventListener('click', loadDiffusionHistory);
+
+    if ($('btn-toggle-mini-mode')) {
+      $('btn-toggle-mini-mode').addEventListener('click', () => toggleMiniMode());
+    }
+    if ($('btn-mini-expand')) {
+      $('btn-mini-expand').addEventListener('click', () => toggleMiniMode(false));
+    }
+    if ($('btn-mini-mic')) {
+      $('btn-mini-mic').addEventListener('click', triggerVoiceInput);
+    }
+    if ($('btn-mini-wake')) {
+      $('btn-mini-wake').addEventListener('click', toggleWakeWord);
+    }
+    if ($('btn-mini-tts')) {
+      $('btn-mini-tts').addEventListener('click', toggleTts);
+    }
+    if ($('btn-mini-send')) {
+      $('btn-mini-send').addEventListener('click', () => {
+        const input = $('mini-chat-input');
+        const text = (input ? input.value : '').trim();
+        if (text) {
+          input.value = '';
+          sendChatMessage(text);
+        }
+      });
+    }
+    if ($('mini-chat-input')) {
+      $('mini-chat-input').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const text = e.target.value.trim();
+          if (text) {
+            e.target.value = '';
+            sendChatMessage(text);
+          }
+        }
+      });
+    }
+    document.querySelectorAll('.mini-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        const cmd = chip.dataset.cmd;
+        if (cmd) sendChatMessage(cmd);
+      });
+    });
+    const orbStatesCycle = ['breathing', 'solving', 'listening', 'composing', 'pulsing', 'orbiting', 'quantum'];
+    let orbCycleIdx = 0;
+    if ($('mini-core-stage')) {
+      $('mini-core-stage').addEventListener('click', () => {
+        orbCycleIdx = (orbCycleIdx + 1) % orbStatesCycle.length;
+        setCoreState(orbStatesCycle[orbCycleIdx]);
+      });
+    }
+
+    // Alt+M Global Hotkey for Mini Mode Toggle
+    window.addEventListener('keydown', (e) => {
+      if (e.altKey && e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        toggleMiniMode();
+      }
+    });
+
+    // Companion URL Query Parameter Auto-Summon
+    const companionQuery = new URLSearchParams(window.location.search);
+    if (companionQuery.get('mode') === 'companion' || companionQuery.get('mode') === 'mini') {
+      toggleMiniMode(true);
     }
 
     // Initial greeting if feed is empty

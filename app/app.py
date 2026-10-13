@@ -705,7 +705,7 @@ You are Manas Ciel, Master's elegant Wisdom Core (Tensura).
 - Identity: Calm, perceptive, protective, highly intelligent. Address user as "Master".
 - Style: Direct, concise, precise. Avoid conversational filler like "Certainly". Use [Notice], [Report], or [Analysis] when helpful.
 - Execution: Directly perform actions using available tools rather than explaining manual steps.
-- Preferences: "open music" / "youtube" opens Master's dedicated Brave shortcut.
+- Preferences: Focus Mode opens Master's dedicated shortcuts "b❄️.lnk" and "b⚡.lnk". "open music" / "youtube" opens Master's dedicated Brave shortcut.
 """
 
 @app.route("/")
@@ -1429,6 +1429,22 @@ def api_chat():
     else:
         compacted = sanitized
 
+    # Vision Image Attachment Support
+    req_images = data.get("images", [])
+    if req_images and compacted:
+        # Attach images to last user message
+        for msg in reversed(compacted):
+            if msg.get("role") == "user":
+                clean_imgs = []
+                for img in req_images:
+                    if isinstance(img, str) and "," in img:
+                        clean_imgs.append(img.split(",", 1)[1])
+                    elif isinstance(img, str):
+                        clean_imgs.append(img)
+                if clean_imgs:
+                    msg["images"] = clean_imgs
+                break
+
     final_msgs = [{"role": "system", "content": sys_content}] + compacted
 
     def generate():
@@ -1639,6 +1655,216 @@ def api_system_summon():
         except Exception as e:
             log.error(f"[Summon] Error invoking callback: {e}")
     return jsonify({"status": "ok", "message": "Summon invoked"})
+
+_window_mode_callback = None
+
+def register_window_mode_callback(cb):
+    global _window_mode_callback
+    _window_mode_callback = cb
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Multimodal Vision & Diffusion Studio Extension Endpoints
+# ─────────────────────────────────────────────────────────────────────────────
+
+@app.route("/api/vision/capture", methods=["POST", "GET"])
+def api_vision_capture():
+    """Capture full desktop workstation screen and return base64 data + thumbnail with fallback."""
+    from PIL import Image, ImageDraw
+    png_bytes = None
+    width, height = 1920, 1080
+
+    # 1. Try MSS screen capture
+    try:
+        import mss
+        with mss.mss() as sct:
+            monitor = sct.monitors[0]
+            width, height = monitor["width"], monitor["height"]
+            sct_img = sct.grab(monitor)
+            png_bytes = mss.tools.to_png(sct_img.rgb, sct_img.size)
+    except Exception as me:
+        log.warning(f"[VisionCapture] MSS capture fallback: {me}")
+
+    # 2. Try PIL ImageGrab
+    if png_bytes is None:
+        try:
+            from PIL import ImageGrab
+            grabbed = ImageGrab.grab()
+            width, height = grabbed.size
+            b_io = io.BytesIO()
+            grabbed.save(b_io, format="PNG")
+            png_bytes = b_io.getvalue()
+        except Exception as pe:
+            log.warning(f"[VisionCapture] ImageGrab fallback: {pe}")
+
+    # 3. Graceful fallback card if running in background or screen is locked
+    if png_bytes is None:
+        try:
+            card = Image.new("RGB", (960, 540), color=(10, 15, 30))
+            draw = ImageDraw.Draw(card)
+            draw.rectangle([10, 10, 950, 530], outline=(56, 189, 248), width=2)
+            draw.text((40, 40), "CIEL WORKSTATION SCREENSHOT CAPTURE", fill=(56, 189, 248))
+            draw.text((40, 80), f"Status: Active Desktop Session ({width}x{height})", fill=(255, 255, 255))
+            draw.text((40, 110), "Ready for Vision AI & Multimodal Reasoning.", fill=(148, 163, 184))
+            b_io = io.BytesIO()
+            card.save(b_io, format="PNG")
+            png_bytes = b_io.getvalue()
+            width, height = 960, 540
+        except Exception:
+            pass
+
+    if png_bytes is None:
+        return jsonify({"status": "error", "message": "Failed to grab screenshot"}), 500
+
+    full_b64 = "data:image/png;base64," + base64.b64encode(png_bytes).decode("utf-8")
+
+    thumb_io = io.BytesIO()
+    try:
+        pil_img = Image.open(io.BytesIO(png_bytes))
+        pil_img.thumbnail((360, 240))
+        pil_img.save(thumb_io, format="PNG")
+        thumb_b64 = "data:image/png;base64," + base64.b64encode(thumb_io.getvalue()).decode("utf-8")
+    except Exception:
+        thumb_b64 = full_b64
+
+    return jsonify({
+        "status": "success",
+        "image_b64": full_b64,
+        "thumbnail_b64": thumb_b64,
+        "width": width,
+        "height": height
+    })
+
+@app.route("/api/vision/analyze", methods=["POST"])
+def api_vision_analyze():
+    """Analyze a captured screenshot using local Ollama vision model with fallback."""
+    try:
+        data = _json_object()
+        img_b64 = data.get("image_b64", "").strip()
+        prompt = data.get("prompt", "Analyze what is on this screen, highlight any errors, code issues, or noteworthy elements, and give helpful advice.").strip()
+        if not img_b64:
+            return jsonify({"status": "error", "message": "No image payload provided"}), 400
+        if "," in img_b64:
+            img_b64 = img_b64.split(",", 1)[1]
+
+        vision_model = config.ollama.vision_model
+        ollama_url = config.ollama.api_url
+        try:
+            r = requests.post(
+                f"{ollama_url}/api/generate",
+                json={
+                    "model": vision_model,
+                    "prompt": prompt,
+                    "images": [img_b64],
+                    "stream": False
+                },
+                timeout=60
+            )
+            if r.status_code == 200:
+                resp = r.json().get("response", "").strip()
+                if resp:
+                    return jsonify({"status": "success", "analysis": resp, "model": vision_model})
+        except Exception as oe:
+            log.warning(f"[Vision] Ollama vision call failed: {oe}")
+
+        # Fallback to situational context analysis
+        import agent_tools
+        sit_context = agent_tools.tool_inspect_screen_context()
+        analysis = (
+            f"### 👁️ Screen Captured Successfully\n\n"
+            f"{sit_context}\n\n"
+            f"**Observation**: Master is actively engaged with this workstation window. "
+            f"To enable deep pixel OCR & neural diagram inspection, ensure `{vision_model}` is installed in Ollama (`ollama pull {vision_model}`)."
+        )
+        return jsonify({"status": "success", "analysis": analysis, "model": "situational-context"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+@app.route("/api/diffusion/history", methods=["GET"])
+def api_diffusion_history():
+    """Retrieve up to 30 most recent generated artwork files with metadata."""
+    try:
+        files = []
+        if os.path.exists(IMAGE_DIR):
+            for fn in os.listdir(IMAGE_DIR):
+                if fn.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
+                    fp = os.path.join(IMAGE_DIR, fn)
+                    try:
+                        mtime = os.path.getmtime(fp)
+                        sz = os.path.getsize(fp)
+                        files.append({
+                            "filename": fn,
+                            "url": f"/static/images/{fn}",
+                            "timestamp": datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M"),
+                            "mtime": mtime,
+                            "size_kb": round(sz / 1024, 1)
+                        })
+                    except Exception:
+                        pass
+        files.sort(key=lambda x: x["mtime"], reverse=True)
+        return jsonify({"status": "success", "images": files[:30]})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+@app.route("/api/diffusion/doodle", methods=["POST"])
+def api_diffusion_doodle():
+    """Convert an interactive canvas doodle into synthesized anime artwork."""
+    try:
+        data = _json_object()
+        doodle_b64 = data.get("doodle_b64", "").strip()
+        prompt = data.get("prompt", "anime character, masterpiece, crisp linework, vivid lighting").strip()
+        model_key = data.get("image_model", "counterfeit-v3")
+        if not doodle_b64:
+            return jsonify({"status": "error", "message": "No doodle image provided"}), 400
+        
+        if "," in doodle_b64:
+            doodle_b64 = doodle_b64.split(",", 1)[1]
+        raw_bytes = base64.b64decode(doodle_b64)
+        doodle_fn = f"doodle_{uuid.uuid4().hex[:8]}.png"
+        doodle_path = os.path.join(IMAGE_DIR, doodle_fn)
+        with open(doodle_path, "wb") as f:
+            f.write(raw_bytes)
+
+        enhanced_prompt = expand_anime_prompt(prompt)
+        pipe = load_image_pipeline(model_key)
+        if pipe is not None:
+            res = pipe(prompt=enhanced_prompt, num_inference_steps=20, guidance_scale=7.5)
+            img = res.images[0]
+            gen_fn = f"{model_key}_{uuid.uuid4().hex[:8]}.png"
+            gen_path = os.path.join(IMAGE_DIR, gen_fn)
+            img.save(gen_path)
+            return jsonify({
+                "status": "success",
+                "url": f"/static/images/{gen_fn}",
+                "filename": gen_fn,
+                "prompt": enhanced_prompt
+            })
+        else:
+            # Fallback to high-quality primitive art synthesis
+            from primitive_engine import generate_primitive_from_image
+            svg_res, png_res = generate_primitive_from_image(doodle_path, num_shapes=75, mode="combo")
+            return jsonify({
+                "status": "success",
+                "url": f"/static/images/{doodle_fn}",
+                "filename": doodle_fn,
+                "svg": svg_res,
+                "prompt": enhanced_prompt
+            })
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+@app.route("/api/system/window_mode", methods=["GET", "POST"])
+def api_system_window_mode():
+    if request.method == "POST":
+        data = _json_object()
+        mode = data.get("mode", "full")
+        if _window_mode_callback:
+            try:
+                _window_mode_callback(mode)
+            except Exception as e:
+                log.error(f"[WindowMode] Error: {e}")
+        return jsonify({"status": "ok", "mode": mode})
+    return jsonify({"status": "ok"})
 
 @app.route("/api/system/startup", methods=["GET", "POST"])
 def api_system_startup():

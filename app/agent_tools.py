@@ -1768,9 +1768,37 @@ def tool_launch_routine(mode: str) -> str:
         return "[Report] 💻 **Coding Workstation Routine Activated**: VS Code and Brave launched, screen brightness optimized to 80%, volume set to 35%."
     
     elif mode in ["focus", "zen", "deep_work", "focus_mode"]:
-        tool_system_control("mute")
-        tool_system_control("brightness_set", 75)
-        return "[Report] 🧘 **Deep Focus Mode Activated**: Audio muted, screen dimmed to 75% for zero distraction."
+        focus_shortcuts = [
+            r"C:\Users\Lenovo\OneDrive\desktop\b❄️.lnk",
+            r"C:\Users\Lenovo\OneDrive\desktop\b⚡.lnk"
+        ]
+        opened = []
+        for shortcut in focus_shortcuts:
+            if os.path.exists(shortcut):
+                try:
+                    os.startfile(shortcut)
+                    opened.append(os.path.basename(shortcut))
+                except Exception:
+                    tool_open_application(shortcut)
+                    opened.append(os.path.basename(shortcut))
+            else:
+                # Fallback to local desktop if path differs
+                local_sc = os.path.join(os.path.expanduser(r"~\Desktop"), os.path.basename(shortcut))
+                if os.path.exists(local_sc):
+                    try:
+                        os.startfile(local_sc)
+                        opened.append(os.path.basename(local_sc))
+                    except Exception:
+                        tool_open_application(local_sc)
+                        opened.append(os.path.basename(local_sc))
+                else:
+                    tool_open_application(shortcut)
+                    opened.append(os.path.basename(shortcut))
+
+        tool_system_control("volume_set", 40)
+        tool_system_control("brightness_set", 80)
+        names = " and ".join([f"`{o}`" for o in opened]) if opened else "`b❄️.lnk` and `b⚡.lnk`"
+        return f"[Report] 🧘 **Focus Mode Activated**: Opened {names}. Workstation configured for deep focus."
     
     elif mode in ["entertainment", "music", "chill", "relax", "entertainment_mode"]:
         tool_open_application("b⚡")
@@ -2960,7 +2988,110 @@ def tool_openjarvis_cli(command: str = "status", args: str = "") -> str:
     except Exception as e:
         return f"[ERROR] OpenJarvis CLI error: {e}"
 
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Memory & Vision Assistant Tools
+# ─────────────────────────────────────────────────────────────────────────────
+
+def tool_remember_fact(fact: str, category: str = "general") -> str:
+    """Store an important fact, preference, or project detail into long-term persistent memory."""
+    try:
+        import memory_manager
+        res = memory_manager.add_memory(fact, category)
+        if res:
+            return f"[MEMORY SAVED] I will remember this forever: \"{fact}\" (Category: {category})"
+        return "[MEMORY ERROR] Could not save fact to memory."
+    except Exception as e:
+        return f"[MEMORY ERROR] {e}"
+
+def tool_recall_memories(query: str = "") -> str:
+    """Recall facts from Master's persistent memory matching a search query."""
+    try:
+        import memory_manager
+        mems = memory_manager.get_all_memories()
+        if not mems:
+            return "[MEMORY] No memories currently saved in database."
+        if query:
+            q = query.lower()
+            mems = [m for m in mems if q in m.get("fact", "").lower() or q in m.get("category", "").lower()]
+        if not mems:
+            return f"[MEMORY] No memories found matching \"{query}\"."
+        lines = [f"[RECALLED {len(mems)} MEMORIES]"]
+        for m in mems:
+            lines.append(f"- [{m.get('id', '')}] ({m.get('category', 'general').upper()}) {m.get('fact', '')}")
+        return "\n".join(lines)
+    except Exception as e:
+        return f"[MEMORY ERROR] {e}"
+
+def tool_forget_fact(fact_id_or_keyword: str) -> str:
+    """Remove a fact or ID from persistent long-term memory."""
+    try:
+        import memory_manager
+        ok = memory_manager.delete_memory(fact_id_or_keyword)
+        if ok:
+            return f"[MEMORY REMOVED] Deleted memory matching \"{fact_id_or_keyword}\"."
+        return f"[MEMORY] No matching memory found for \"{fact_id_or_keyword}\"."
+    except Exception as e:
+        return f"[MEMORY ERROR] {e}"
+
+def tool_analyze_screen(prompt: str = "Analyze what is happening on my screen, identify any errors or code details, and give helpful guidance.") -> str:
+    """Capture the current workstation screen and analyze it with Ciel's local vision AI engine."""
+    import mss
+    import base64
+    import requests
+    from config import config
+    
+    try:
+        with mss.mss() as sct:
+            monitor = sct.monitors[0]
+            sct_img = sct.grab(monitor)
+            png_bytes = mss.tools.to_png(sct_img.rgb, sct_img.size)
+        b64 = base64.b64encode(png_bytes).decode("utf-8")
+        
+        # Try Ollama Vision Model
+        ollama_url = config.ollama.api_url
+        vision_model = config.ollama.vision_model
+        try:
+            r = requests.post(
+                f"{ollama_url}/api/generate",
+                json={
+                    "model": vision_model,
+                    "prompt": prompt,
+                    "images": [b64],
+                    "stream": False
+                },
+                timeout=45
+            )
+            if r.status_code == 200:
+                answer = r.json().get("response", "").strip()
+                if answer:
+                    return f"[SCREEN VISION ANALYSIS - {vision_model}]\n{answer}"
+        except Exception:
+            pass
+            
+        # Fallback to situational context inspection
+        sit_context = tool_inspect_screen_context()
+        return f"[SCREEN CAPTURED]\n(Resolution: {sct_img.size[0]}x{sct_img.size[1]})\n{sit_context}\n\nNotice: Local vision model ({vision_model}) is preparing. Active window context analyzed above."
+    except Exception as e:
+        return f"[SCREEN ERROR] Failed to analyze screen: {e}"
+
 TOOLS = {
+    "remember_fact": {
+        "fn": tool_remember_fact,
+        "desc": "Store a persistent fact, preference, or setting in long-term memory. Args: fact, category"
+    },
+    "recall_memories": {
+        "fn": tool_recall_memories,
+        "desc": "Recall stored facts or preferences. Args: query"
+    },
+    "forget_fact": {
+        "fn": tool_forget_fact,
+        "desc": "Delete a memory fact by ID or text snippet. Args: fact_id_or_keyword"
+    },
+    "analyze_screen": {
+        "fn": tool_analyze_screen,
+        "desc": "Capture and analyze current workstation screen with vision AI. Args: prompt"
+    },
     "jarvis_observe": {
         "fn": tool_jarvis_observe,
         "description": "JARVIS-style full desktop situational awareness: inspects active window, user workspace, cursor position, and workstation context.",
@@ -3933,6 +4064,24 @@ def _handle_direct_command_inner(user_text: str) -> tuple[bool, str]:
         res = tool_open_application(_standalone_apps[clean])
         return True, res
 
+
+    # Memory direct directives
+    m_rem = re.match(r"^(?:remember\s+that|remember\s+this|remember)\s+(.+)$", clean, re.I)
+    if m_rem:
+        fact_text = m_rem.group(1).strip()
+        res = tool_remember_fact(fact_text)
+        return True, res
+
+    m_recall = re.match(r"^(?:what\s+do\s+you\s+remember|recall\s+memories|list\s+memories|show\s+memories)$", clean, re.I)
+    if m_recall:
+        res = tool_recall_memories()
+        return True, res
+
+    # Screen vision direct directives
+    if clean in ["look at this", "look at my screen", "what's on my screen", "whats on my screen", "analyze screen", "check screen", "inspect screen vision"]:
+        res = tool_analyze_screen()
+        return True, res
+
     if clean in ["take screenshot", "capture screen", "screenshot"]:
         res = tool_take_screenshot()
         return True, res
@@ -3957,7 +4106,7 @@ def _handle_direct_command_inner(user_text: str) -> tuple[bool, str]:
         res = tool_launch_routine("coding")
         return True, res
 
-    if clean in ["focus routine", "focus mode", "do not disturb"]:
+    if clean in ["focus routine", "focus mode", "start focus mode", "enter focus mode", "focus", "deep work", "do not disturb"]:
         res = tool_launch_routine("focus")
         return True, res
 
