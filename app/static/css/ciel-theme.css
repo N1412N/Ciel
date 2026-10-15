@@ -349,3 +349,34 @@ html.ciel-hidden *::after {
 /* Keep top-bar chips on a single line */
 .ollama-status-badge, .telemetry-chip, .view-breadcrumb, .crumb-title { white-space: nowrap; }
 
+
+/* ---------- 3D Model Studio ---------- */
+.threed-view {
+  padding: 24px 32px;
+  gap: 20px;
+  overflow-y: auto;
+}
+
+.threed-workbench {
+  display: grid;
+  grid-template-columns: 380px 1fr;
+  gap: 24px;
+}
+
+@media (max-width: 1100px) {
+  .threed-workbench {
+    grid-template-columns: 1fr;
+  }
+}
+
+.threed-mat-btn.active {
+  border-color: var(--sage-gold) !important;
+  background: var(--sage-gold-faint) !important;
+  box-shadow: 0 0 12px rgba(246, 196, 83, 0.25);
+}
+
+.threed-viewport-toolbar button.active {
+  border-color: var(--sage-cyan) !important;
+  color: var(--sage-cyan) !important;
+  background: rgba(103, 232, 249, 0.12) !important;
+}

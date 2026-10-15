@@ -2596,6 +2596,73 @@ def api_task_events(task_id: str):
     return Response(event_stream(), mimetype="text/event-stream")
 
 
+# =========================================================================
+# 3D MODEL STUDIO ENDPOINTS
+# =========================================================================
+@app.route("/api/3d/generate", methods=["POST"])
+def api_3d_generate():
+    try:
+        import threed_engine
+        data = request.get_json(silent=True) or {}
+        preset = data.get("preset", "crystal")
+        prompt = data.get("prompt", "")
+        params = data.get("params", {})
+        image_input = data.get("image_b64") or data.get("image_path")
+        result = threed_engine.generate_3d_model(preset=preset, prompt=prompt, params=params, image_input=image_input)
+        return jsonify(result)
+    except Exception as e:
+        log.exception(f"3D generation error: {e}")
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+
+@app.route("/api/3d/models", methods=["GET"])
+def api_3d_models():
+    try:
+        out_dir = os.path.join(CIEL_ROOT, "app", "static", "generated", "3d")
+        if not os.path.exists(out_dir):
+            return jsonify({"status": "success", "models": []})
+        files = []
+        for fn in sorted(os.listdir(out_dir), reverse=True):
+            if fn.endswith(".obj"):
+                base = fn[:-4]
+                files.append({
+                    "id": base,
+                    "name": base.replace("_", " ").title(),
+                    "obj_url": f"/static/generated/3d/{fn}",
+                    "stl_url": f"/static/generated/3d/{base}.stl" if os.path.exists(os.path.join(out_dir, f"{base}.stl")) else None,
+                    "glb_url": f"/static/generated/3d/{base}.glb" if os.path.exists(os.path.join(out_dir, f"{base}.glb")) else None,
+                })
+        return jsonify({"status": "success", "models": files[:30]})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+
+@app.route("/api/3d/upload", methods=["POST"])
+def api_3d_upload():
+    try:
+        if "file" not in request.files:
+            return jsonify({"status": "error", "message": "No file uploaded"}), 400
+        file = request.files["file"]
+        if not file.filename:
+            return jsonify({"status": "error", "message": "Empty filename"}), 400
+        ext = os.path.splitext(file.filename)[1].lower()
+        if ext not in [".obj", ".stl", ".glb", ".gltf"]:
+            return jsonify({"status": "error", "message": "Unsupported format. Use .obj, .stl, or .glb"}), 400
+        out_dir = os.path.join(CIEL_ROOT, "app", "static", "generated", "3d")
+        os.makedirs(out_dir, exist_ok=True)
+        safe_name = f"upload_{int(time.time()*1000)}_{file.filename}"
+        save_path = os.path.join(out_dir, safe_name)
+        file.save(save_path)
+        return jsonify({
+            "status": "success",
+            "url": f"/static/generated/3d/{safe_name}",
+            "filename": safe_name,
+            "ext": ext
+        })
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+
 if __name__ == "__main__":
     ip = get_local_ip()
     log.info("=" * 60)

@@ -713,6 +713,7 @@
       ide: { title: 'Code IDE & Terminal', icon: 'fa-code' },
       primitive: { title: 'Primitive Geometric Studio', icon: 'fa-shapes' },
       diffusion: { title: 'AI Image Diffusion', icon: 'fa-palette' },
+      threed: { title: '3D Model Studio & Mesh Viewport', icon: 'fa-cube' },
       memory: { title: 'Knowledge Vault', icon: 'fa-brain' },
       settings: { title: 'System HUD & Settings', icon: 'fa-sliders-h' }
     };
@@ -724,6 +725,9 @@
     if (viewName === 'tasks') loadTasks();
     if (viewName === 'ide') loadIdeTree();
     if (viewName === 'diffusion') loadDiffusionModels();
+    if (viewName === 'threed') {
+      if (typeof window.init3DStudio === 'function') setTimeout(window.init3DStudio, 100);
+    }
     if (viewName === 'memory') loadMemories();
     if (viewName === 'settings') loadSettingsInfo();
 
@@ -735,6 +739,7 @@
         ide: 'solving',
         primitive: 'shaping',
         diffusion: 'shaping',
+        threed: 'shaping',
         memory: 'connecting',
         settings: 'weaving'
       };
