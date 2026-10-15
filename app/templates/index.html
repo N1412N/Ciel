@@ -10,7 +10,7 @@
   <!-- Typography & Icons -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Orbitron:wght@500;700;900&family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 
   <!-- Markdown & Code Highlighting -->
@@ -210,6 +210,9 @@
     }
   </style>
 
+  <!-- Great Sage Theme Layer (remove this line to revert to the original look) -->
+  <link rel="stylesheet" href="/static/css/ciel-theme.css?v={{ version }}.1">
+
   <!-- Workstation Viewport Scaling Guard -->
   <script>
     (function() {
@@ -224,6 +227,11 @@
           document.documentElement.style.zoom = '1';
         }
       }
+
+      // Pause theme animations while Ciel is hidden/minimized to save CPU/GPU
+      document.addEventListener('visibilitychange', function() {
+        document.documentElement.classList.toggle('ciel-hidden', document.hidden);
+      });
 
       window.addEventListener('resize', adaptWorkstationScale);
       window.addEventListener('DOMContentLoaded', adaptWorkstationScale);

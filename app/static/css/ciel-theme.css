@@ -1,0 +1,351 @@
+/* ==========================================================================
+   CIEL · GREAT SAGE THEME LAYER
+   Tensura-inspired gold + cyan palette, magic circles, rune glows.
+   Purely visual & additive — remove the <link> to ciel-theme.css to revert.
+   All motion is transform/opacity only (GPU friendly) and pauses when the
+   window is hidden (html.ciel-hidden) or when the OS requests reduced motion.
+   ========================================================================== */
+
+:root {
+  --sage-gold: #f6c453;
+  --sage-gold-soft: rgba(246, 196, 83, 0.35);
+  --sage-gold-faint: rgba(246, 196, 83, 0.12);
+  --sage-cyan: #67e8f9;
+  --sage-cyan-soft: rgba(103, 232, 249, 0.35);
+  --sage-cyan-faint: rgba(103, 232, 249, 0.10);
+  --sage-ink: #070a16;
+  --sage-glass: rgba(12, 16, 34, 0.72);
+  --sage-border: linear-gradient(135deg, rgba(246,196,83,0.55), rgba(103,232,249,0.35) 50%, rgba(246,196,83,0.15));
+  --font-sage: 'Cinzel', 'Orbitron', serif;
+
+  --cyan: #67e8f9;
+  --gold: #f6c453;
+  --border-cyan: rgba(103, 232, 249, 0.35);
+  --border-gold: rgba(246, 196, 83, 0.4);
+}
+
+::selection { background: rgba(246, 196, 83, 0.35); color: #fff; }
+
+/* ---------- Background: aurora + rotating magic circle ---------- */
+.ambient-bg {
+  background:
+    radial-gradient(ellipse at 12% 8%, rgba(246, 196, 83, 0.10) 0%, transparent 45%),
+    radial-gradient(ellipse at 88% 92%, rgba(103, 232, 249, 0.10) 0%, transparent 45%),
+    radial-gradient(circle at 50% 50%, rgba(76, 29, 149, 0.10) 0%, transparent 60%),
+    linear-gradient(180deg, #05070f 0%, #090c1d 100%);
+  overflow: hidden;
+}
+
+.ambient-bg::before {
+  content: '';
+  position: absolute;
+  inset: -30%;
+  background:
+    radial-gradient(closest-side at 30% 40%, rgba(103, 232, 249, 0.07), transparent),
+    radial-gradient(closest-side at 70% 60%, rgba(246, 196, 83, 0.06), transparent);
+  animation: sageAurora 38s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes sageAurora {
+  0%   { transform: translate3d(-4%, -3%, 0) rotate(0deg) scale(1); }
+  100% { transform: translate3d(4%, 3%, 0) rotate(12deg) scale(1.08); }
+}
+
+.ambient-grid {
+  background-image:
+    linear-gradient(to right, rgba(246, 196, 83, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(103, 232, 249, 0.02) 1px, transparent 1px);
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 30%, transparent 80%);
+          mask-image: radial-gradient(ellipse at center, #000 30%, transparent 80%);
+}
+
+/* Great Sage magic circle (outer, slow clockwise) */
+.ambient-grid::before,
+.ambient-grid::after {
+  content: '';
+  position: fixed;
+  left: calc(50% + 34px);
+  top: 52%;
+  pointer-events: none;
+  background-repeat: no-repeat;
+  background-size: contain;
+  will-change: transform;
+}
+
+.ambient-grid::before {
+  width: min(78vmin, 760px);
+  height: min(78vmin, 760px);
+  opacity: 0.075;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200' fill='none' stroke='%23f6c453' stroke-width='0.55'%3E%3Ccircle cx='100' cy='100' r='97'/%3E%3Ccircle cx='100' cy='100' r='92'/%3E%3Ccircle cx='100' cy='100' r='85' stroke-width='6' stroke-dasharray='0.6 4.4'/%3E%3Ccircle cx='100' cy='100' r='78'/%3E%3Ccircle cx='100' cy='100' r='72' stroke-dasharray='2 2'/%3E%3Cpolygon points='100,28 162.4,136 37.6,136'/%3E%3Cpolygon points='100,172 37.6,64 162.4,64'/%3E%3C/svg%3E");
+  animation: sageSpin 180s linear infinite;
+}
+
+/* Inner cyan sigil (counter-rotating) */
+.ambient-grid::after {
+  width: min(36vmin, 340px);
+  height: min(36vmin, 340px);
+  opacity: 0.09;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200' fill='none' stroke='%2367e8f9' stroke-width='0.9'%3E%3Ccircle cx='100' cy='100' r='96'/%3E%3Ccircle cx='100' cy='100' r='86' stroke-dasharray='6 3'/%3E%3Ccircle cx='100' cy='100' r='70' stroke-width='8' stroke-dasharray='0.8 6'/%3E%3Crect x='50' y='50' width='100' height='100'/%3E%3Crect x='50' y='50' width='100' height='100' transform='rotate(45 100 100)'/%3E%3Ccircle cx='100' cy='100' r='22'/%3E%3C/svg%3E");
+  animation: sageSpinReverse 120s linear infinite;
+}
+
+@keyframes sageSpin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to   { transform: translate(-50%, -50%) rotate(360deg); }
+}
+@keyframes sageSpinReverse {
+  from { transform: translate(-50%, -50%) rotate(360deg); }
+  to   { transform: translate(-50%, -50%) rotate(0deg); }
+}
+
+body.mini-mode .ambient-grid::before,
+body.mini-mode .ambient-grid::after { display: none; }
+
+/* ---------- Activity rail ---------- */
+.activity-rail {
+  background: linear-gradient(180deg, rgba(10, 12, 26, 0.92), rgba(6, 8, 18, 0.95));
+  border-right: 1px solid transparent;
+  border-image: linear-gradient(180deg, transparent, var(--sage-gold-soft) 30%, var(--sage-cyan-soft) 70%, transparent) 1;
+}
+
+.rail-btn { transition: color .2s, background .2s, border-color .2s, box-shadow .25s, transform .2s; }
+
+.rail-btn:hover {
+  color: var(--sage-gold);
+  background: var(--sage-gold-faint);
+  border-color: rgba(246, 196, 83, 0.25);
+}
+
+.rail-btn.active {
+  color: var(--sage-gold);
+  background: radial-gradient(circle at 50% 40%, rgba(246, 196, 83, 0.18), rgba(103, 232, 249, 0.06) 70%);
+  border-color: var(--sage-gold-soft);
+  box-shadow: 0 0 16px rgba(246, 196, 83, 0.28), inset 0 0 10px rgba(246, 196, 83, 0.12);
+}
+
+.rail-btn.active::before {
+  background: linear-gradient(180deg, var(--sage-gold), var(--sage-cyan));
+  box-shadow: 0 0 10px var(--sage-gold);
+}
+
+/* ---------- Orb: magic-circle rings ---------- */
+.ciel-orb-wrapper::before,
+.ciel-orb-wrapper::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.ciel-orb-wrapper::before {
+  inset: -6px;
+  border: 1px dashed rgba(246, 196, 83, 0.65);
+  animation: sageOrbSpin 14s linear infinite;
+}
+
+.ciel-orb-wrapper::after {
+  inset: -10px;
+  background: repeating-conic-gradient(from 0deg, rgba(103, 232, 249, 0.75) 0deg 2deg, transparent 2deg 15deg);
+  -webkit-mask: radial-gradient(circle, transparent 62%, #000 63%, #000 68%, transparent 69%);
+          mask: radial-gradient(circle, transparent 62%, #000 63%, #000 68%, transparent 69%);
+  animation: sageOrbSpin 22s linear infinite reverse;
+  opacity: 0.8;
+}
+
+@keyframes sageOrbSpin { to { transform: rotate(360deg); } }
+
+.ciel-core-orb {
+  border-color: rgba(246, 196, 83, 0.55) !important;
+  box-shadow: 0 0 18px rgba(246, 196, 83, 0.35), 0 0 32px rgba(103, 232, 249, 0.15) !important;
+}
+
+/* ---------- Top bar ---------- */
+.top-bar {
+  position: relative;
+  background: linear-gradient(180deg, rgba(10, 12, 26, 0.85), rgba(10, 12, 26, 0.6));
+  border-bottom: 1px solid transparent;
+}
+
+.top-bar::after {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--sage-gold) 25%, var(--sage-cyan) 60%, transparent);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.view-breadcrumb i { color: var(--sage-gold); filter: drop-shadow(0 0 6px rgba(246, 196, 83, 0.6)); }
+
+.view-breadcrumb .crumb-title {
+  font-family: var(--font-sage);
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  background: linear-gradient(90deg, #fde68a, var(--sage-gold) 40%, var(--sage-cyan));
+  -webkit-background-clip: text;
+          background-clip: text;
+  color: transparent;
+}
+
+.model-pill-container,
+.telemetry-chip,
+.voice-strip,
+.session-selector-btn,
+.btn-icon-square {
+  background: rgba(14, 18, 36, 0.7);
+  border-color: rgba(246, 196, 83, 0.14);
+}
+
+.model-pill-icon { color: var(--sage-gold); }
+
+.session-selector-btn:hover,
+.btn-icon-square:hover,
+.model-pill-container:hover {
+  border-color: var(--sage-gold-soft);
+  color: #fff;
+  box-shadow: 0 0 12px rgba(246, 196, 83, 0.18);
+}
+
+.voice-btn:hover { color: var(--sage-gold); background: var(--sage-gold-faint); }
+.voice-btn.active {
+  color: var(--sage-cyan);
+  background: rgba(103, 232, 249, 0.14);
+  box-shadow: 0 0 12px rgba(103, 232, 249, 0.4);
+}
+
+.stat-bar-mini-fill.cpu { background: linear-gradient(90deg, var(--sage-cyan), #a5f3fc); }
+.stat-bar-mini-fill.ram { background: linear-gradient(90deg, var(--sage-gold), #fde68a); }
+
+/* ---------- Chat messages ---------- */
+.msg-row.ciel .msg-bubble {
+  background:
+    linear-gradient(var(--sage-glass), var(--sage-glass)) padding-box,
+    var(--sage-border) border-box;
+  border: 1px solid transparent;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(14px);
+}
+
+.msg-row.ciel .msg-bubble::before {
+  content: '';
+  position: absolute;
+  top: -1px; left: 14px;
+  width: 64px; height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--sage-gold), transparent);
+  box-shadow: 0 0 8px var(--sage-gold);
+  pointer-events: none;
+}
+
+.msg-row.user .msg-bubble {
+  background:
+    linear-gradient(135deg, rgba(103, 232, 249, 0.16), rgba(76, 29, 149, 0.22)) padding-box,
+    linear-gradient(135deg, rgba(103, 232, 249, 0.5), rgba(167, 139, 250, 0.35)) border-box;
+  border: 1px solid transparent;
+}
+
+.msg-avatar.ciel {
+  border: 1px solid var(--sage-gold-soft);
+  box-shadow: 0 0 0 3px rgba(246, 196, 83, 0.08), 0 0 16px rgba(246, 196, 83, 0.35);
+}
+
+.msg-avatar.user {
+  background: linear-gradient(135deg, #0e7490, #6d28d9);
+}
+
+.msg-bubble code:not(pre code) { color: var(--sage-gold); background: rgba(246, 196, 83, 0.08); }
+
+.tool-call-card {
+  border-color: rgba(246, 196, 83, 0.25);
+  border-left: 2px solid var(--sage-gold);
+}
+.tool-call-header { color: var(--sage-gold); }
+
+/* ---------- Starter pills ---------- */
+.starter-pill {
+  background: rgba(12, 16, 32, 0.7);
+  border-color: rgba(246, 196, 83, 0.14);
+}
+.starter-pill i { color: var(--sage-cyan); }
+.starter-pill:hover {
+  border-color: var(--sage-gold-soft);
+  background: var(--sage-gold-faint);
+  box-shadow: 0 4px 14px rgba(246, 196, 83, 0.15);
+}
+
+/* ---------- Composer ---------- */
+.composer-glass {
+  background:
+    linear-gradient(rgba(10, 13, 28, 0.88), rgba(10, 13, 28, 0.88)) padding-box,
+    linear-gradient(135deg, rgba(246, 196, 83, 0.35), rgba(103, 232, 249, 0.2), rgba(246, 196, 83, 0.1)) border-box;
+  border: 1px solid transparent;
+}
+
+.composer-glass:focus-within {
+  background:
+    linear-gradient(rgba(10, 13, 28, 0.92), rgba(10, 13, 28, 0.92)) padding-box,
+    linear-gradient(135deg, var(--sage-gold), var(--sage-cyan), var(--sage-gold)) border-box;
+  box-shadow: 0 0 24px rgba(246, 196, 83, 0.22), 0 0 48px rgba(103, 232, 249, 0.1);
+}
+
+.composer-textarea::placeholder { color: rgba(203, 213, 225, 0.45); }
+
+.toggle-agent-pill.active {
+  background: rgba(246, 196, 83, 0.12);
+  border-color: var(--sage-gold-soft);
+  color: #fde68a;
+  box-shadow: 0 0 10px rgba(246, 196, 83, 0.2);
+}
+.toggle-agent-pill i,
+.toggle-agent-pill.active i { color: var(--sage-gold); }
+
+.composer-icon-btn:hover { color: var(--sage-gold); background: var(--sage-gold-faint); }
+
+.send-btn-circle {
+  background: radial-gradient(circle at 35% 30%, #fde68a, var(--sage-gold) 55%, #b7791f) !important;
+  color: #1a1203 !important;
+  box-shadow: 0 0 14px rgba(246, 196, 83, 0.5) !important;
+  transition: transform .2s ease, box-shadow .25s ease;
+}
+.send-btn-circle:hover {
+  transform: translateY(-1px) scale(1.06);
+  box-shadow: 0 0 22px rgba(246, 196, 83, 0.75), 0 0 40px rgba(103, 232, 249, 0.25) !important;
+}
+
+/* ---------- Scrollbars ---------- */
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(246, 196, 83, 0.35), rgba(103, 232, 249, 0.3));
+}
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, rgba(246, 196, 83, 0.6), rgba(103, 232, 249, 0.5));
+}
+
+/* ---------- Section headings on other views ---------- */
+.section-title-group h2 {
+  font-family: var(--font-sage);
+  letter-spacing: 1px;
+}
+
+/* ---------- Performance & accessibility guards ---------- */
+html.ciel-hidden *,
+html.ciel-hidden *::before,
+html.ciel-hidden *::after {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-bg::before,
+  .ambient-grid::before,
+  .ambient-grid::after,
+  .ciel-orb-wrapper::before,
+  .ciel-orb-wrapper::after {
+    animation: none !important;
+  }
+}
+
+/* Keep top-bar chips on a single line */
+.ollama-status-badge, .telemetry-chip, .view-breadcrumb, .crumb-title { white-space: nowrap; }
+
