@@ -2890,3 +2890,62 @@ body.mini-mode .ambient-bg {
   color: var(--cyan);
   background: rgba(56, 189, 248, 0.15);
 }
+
+/* ==========================================================================
+   RESPONSIVE WORKSTATION & HIGH-DPI VIEWPORT ADAPTATION
+   ========================================================================== */
+.top-bar {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 1240px) {
+  .session-selector-btn span:not(.badge-count) {
+    display: none;
+  }
+  .session-selector-btn {
+    padding: 5px 8px;
+  }
+  .telemetry-chip {
+    padding: 3px 8px;
+    gap: 5px;
+  }
+  .stat-bar-mini {
+    width: 32px;
+  }
+}
+
+@media (max-width: 950px) {
+  .top-bar-center .telemetry-chip:nth-child(1),
+  .top-bar-center .telemetry-chip:nth-child(2) {
+    display: none;
+  }
+  .crumb-title {
+    display: none;
+  }
+  .model-select {
+    max-width: 120px;
+  }
+}
+
+@media (max-height: 680px) {
+  .starter-prompts-bar {
+    display: none !important;
+  }
+  .top-bar {
+    height: 48px;
+  }
+  :root {
+    --topbar-height: 48px;
+  }
+  .chat-feed {
+    padding: 12px 18px;
+    gap: 12px;
+  }
+  .chat-composer-box {
+    padding: 0 18px 12px 18px;
+  }
+  .composer-glass {
+    padding: 6px 12px;
+  }
+}

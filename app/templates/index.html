@@ -20,6 +20,36 @@
 
   <!-- Ciel Studio Custom Stylesheet -->
   <link rel="stylesheet" href="/static/css/ciel.css?v={{ version }}">
+
+  <!-- Workstation Viewport & DPI Adaptation Script -->
+  <script>
+    (function() {
+      function adaptWorkstationScale() {
+        if (document.body && document.body.classList.contains('mini-mode')) {
+          document.documentElement.style.zoom = '1';
+          return;
+        }
+        // Physical client viewport dimensions
+        const clientW = window.innerWidth;
+        const clientH = window.innerHeight;
+        
+        // If viewport is constrained (< 1200px wide or < 700px high) due to High-DPI Windows display scaling
+        if (clientW < 1200 || clientH < 720) {
+          const scaleW = clientW / 1260;
+          const scaleH = clientH / 750;
+          // Scale to whichever dimension is most constrained, clamped to comfortable readable range
+          const targetScale = Math.max(0.55, Math.min(1.0, Math.min(scaleW, scaleH)));
+          document.documentElement.style.zoom = targetScale.toFixed(3);
+        } else {
+          document.documentElement.style.zoom = '1';
+        }
+      }
+
+      window.addEventListener('resize', adaptWorkstationScale);
+      window.addEventListener('DOMContentLoaded', adaptWorkstationScale);
+      adaptWorkstationScale();
+    })();
+  </script>
 </head>
 <body>
   <!-- Ambient Cosmic Background -->

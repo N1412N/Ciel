@@ -92,7 +92,7 @@ user32.GetAncestor.restype = ctypes.wintypes.HWND
 user32.GetAncestor.argtypes = [ctypes.wintypes.HWND, ctypes.wintypes.UINT]
 
 def attach_window_icon():
-    """Find the Ciel window and apply the custom icon to titlebar & taskbar."""
+    """Find the Ciel window belonging to this process and apply custom icon."""
     if not os.path.exists(ICON_PATH):
         return
 
@@ -107,26 +107,28 @@ def attach_window_icon():
         hicon_big = user32.LoadImageW(0, ICON_PATH, IMAGE_ICON, 32, 32, LR_LOADFROMFILE)
         hicon_small = user32.LoadImageW(0, ICON_PATH, IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
 
+        my_pid = os.getpid()
+
         def enum_windows_callback(hwnd, lparam):
-            length = user32.GetWindowTextLengthW(hwnd)
-            if length > 0:
-                buff = ctypes.create_unicode_buffer(length + 1)
-                user32.GetWindowTextW(hwnd, buff, length + 1)
-                if "Ciel" in buff.value:
-                    root_hwnd = user32.GetAncestor(hwnd, GA_ROOT) or hwnd
-                    if hicon_small:
-                        user32.SendMessageW(root_hwnd, WM_SETICON, ICON_SMALL, hicon_small)
-                        user32.SendMessageW(hwnd, WM_SETICON, ICON_SMALL, hicon_small)
-                    if hicon_big:
-                        user32.SendMessageW(root_hwnd, WM_SETICON, ICON_BIG, hicon_big)
-                        user32.SendMessageW(hwnd, WM_SETICON, ICON_BIG, hicon_big)
+            pid = ctypes.wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == my_pid:
+                length = user32.GetWindowTextLengthW(hwnd)
+                if length > 0:
+                    buff = ctypes.create_unicode_buffer(length + 1)
+                    user32.GetWindowTextW(hwnd, buff, length + 1)
+                    if "Ciel" in buff.value:
+                        root_hwnd = user32.GetAncestor(hwnd, GA_ROOT) or hwnd
+                        if hicon_small:
+                            user32.SendMessageW(root_hwnd, WM_SETICON, ICON_SMALL, hicon_small)
+                            user32.SendMessageW(hwnd, WM_SETICON, ICON_SMALL, hicon_small)
+                        if hicon_big:
+                            user32.SendMessageW(root_hwnd, WM_SETICON, ICON_BIG, hicon_big)
+                            user32.SendMessageW(hwnd, WM_SETICON, ICON_BIG, hicon_big)
             return True
 
         cb = WNDENUMPROC(enum_windows_callback)
-
-        for _ in range(30):
-            time.sleep(0.3)
-            user32.EnumWindows(cb, 0)
+        user32.EnumWindows(cb, 0)
     except Exception as e:
         pass
 
@@ -179,17 +181,27 @@ def set_startup_enabled(enable: bool):
         return False
 
 def get_ciel_hwnd():
+    global window
+    if window and hasattr(window, "native") and window.native:
+        try:
+            return window.native.Handle.ToInt32()
+        except Exception:
+            pass
     ciel_hwnd = [None]
+    my_pid = os.getpid()
     def enum_cb(hwnd, _):
-        length = ctypes.windll.user32.GetWindowTextLengthW(hwnd)
-        if length > 0:
-            buff = ctypes.create_unicode_buffer(length + 1)
-            ctypes.windll.user32.GetWindowTextW(hwnd, buff, length + 1)
-            text = buff.value.strip()
-            if text == "Ciel" or text.startswith("Ciel ·") or "Ciel" in text:
-                root = ctypes.windll.user32.GetAncestor(hwnd, 2) or hwnd
-                ciel_hwnd[0] = root
-                return False
+        pid = ctypes.wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value == my_pid:
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length > 0:
+                buff = ctypes.create_unicode_buffer(length + 1)
+                user32.GetWindowTextW(hwnd, buff, length + 1)
+                text = buff.value.strip()
+                if "Ciel" in text:
+                    root = user32.GetAncestor(hwnd, 2) or hwnd
+                    ciel_hwnd[0] = root
+                    return False
         return True
     cb = WNDENUMPROC(enum_cb)
     user32.EnumWindows(cb, 0)
@@ -213,15 +225,9 @@ def show_ciel_window():
     if hwnd:
         try:
             is_minimized = bool(user32.IsIconic(hwnd))
-            is_maximized = bool(user32.IsZoomed(hwnd))
             if is_minimized:
-                # Restore minimized window preserving maximized state
-                if is_maximized:
-                    user32.ShowWindow(hwnd, SW_MAXIMIZE)
-                else:
-                    user32.ShowWindow(hwnd, SW_RESTORE)
+                user32.ShowWindow(hwnd, SW_RESTORE)
             else:
-                # Window already open (maximized or normal) — keep exact dimensions!
                 user32.ShowWindow(hwnd, SW_SHOW)
             user32.SetForegroundWindow(hwnd)
         except Exception:
@@ -274,37 +280,60 @@ def get_windows_work_area():
 
 def set_desktop_window_mode(mode: str):
     global window
-    if not window:
-        return
+    hwnd = get_ciel_hwnd()
     try:
         left, top, right, bottom = get_windows_work_area()
         work_w = right - left
         work_h = bottom - top
+
+        scale = 1.0
+        if hwnd:
+            try:
+                scale = user32.GetDpiForWindow(hwnd) / 96.0
+            except Exception:
+                scale = 1.0
+        if scale <= 0:
+            scale = 1.0
+
+        SWP_NOZORDER = 0x0004
+        SWP_SHOWWINDOW = 0x0040
 
         if mode == "mini":
             mini_w = 360
             mini_h = min(560, work_h - 40)
             pos_x = max(left + 16, right - mini_w - 20)
             pos_y = max(top + 16, bottom - mini_h - 20)
-            window.restore()
-            window.resize(mini_w, mini_h)
-            window.move(pos_x, pos_y)
-            try:
-                window.on_top = True
-            except Exception:
-                pass
+
+            if hwnd:
+                if user32.IsZoomed(hwnd):
+                    user32.ShowWindow(hwnd, SW_RESTORE)
+                user32.SetWindowPos(hwnd, 0, pos_x, pos_y, mini_w, mini_h, SWP_NOZORDER | SWP_SHOWWINDOW)
+            if window:
+                try:
+                    window.restore()
+                    window.resize(int(mini_w / scale), int(mini_h / scale))
+                    window.move(int(pos_x / scale), int(pos_y / scale))
+                    window.on_top = True
+                except Exception:
+                    pass
         else:
-            full_w = min(1280, work_w - 40)
-            full_h = min(780, work_h - 50)
+            full_w = min(1240, work_w - 40)
+            full_h = min(760, work_h - 50)
             pos_x = left + max(16, (work_w - full_w) // 2)
             pos_y = top + max(16, (work_h - full_h) // 2)
-            window.restore()
-            window.resize(full_w, full_h)
-            window.move(pos_x, pos_y)
-            try:
-                window.on_top = False
-            except Exception:
-                pass
+
+            if hwnd:
+                if user32.IsZoomed(hwnd):
+                    user32.ShowWindow(hwnd, SW_RESTORE)
+                user32.SetWindowPos(hwnd, 0, pos_x, pos_y, full_w, full_h, SWP_NOZORDER | SWP_SHOWWINDOW)
+            if window:
+                try:
+                    window.restore()
+                    window.resize(int(full_w / scale), int(full_h / scale))
+                    window.move(int(pos_x / scale), int(pos_y / scale))
+                    window.on_top = False
+                except Exception:
+                    pass
     except Exception as ex:
         print("[WindowMode] Error changing mode:", ex)
 
@@ -464,6 +493,16 @@ if __name__ == "__main__":
     work_w = right - left
     work_h = bottom - top
 
+    # Determine system DPI scale factor so pywebview's internal scale multiplication
+    # results in exact physical pixels matching Windows work area bounds
+    init_scale = 1.0
+    try:
+        init_scale = (user32.GetDpiForSystem() or 96) / 96.0
+    except Exception:
+        init_scale = 1.0
+    if init_scale <= 0:
+        init_scale = 1.0
+
     if is_companion:
         # Determine screen metrics for bottom-right taskbar companion placement
         comp_w = 360
@@ -474,19 +513,19 @@ if __name__ == "__main__":
         window = webview.create_window(
             title="Ciel · Floating Companion",
             url=f"{FLASK_URL}?v={int(time.time())}&mode=companion",
-            width=comp_w,
-            height=comp_h,
-            x=pos_x,
-            y=pos_y,
-            min_size=(320, 480),
+            width=int(comp_w / init_scale),
+            height=int(comp_h / init_scale),
+            x=int(pos_x / init_scale),
+            y=int(pos_y / init_scale),
+            min_size=(int(320 / init_scale), int(480 / init_scale)),
             resizable=True,
             on_top=True,
         )
         window.events.closing += full_clean_shutdown
     else:
         # Open desktop window fitted inside work area (never overflowing taskbar)
-        full_w = min(1280, work_w - 40)
-        full_h = min(780, work_h - 50)
+        full_w = min(1240, work_w - 40)
+        full_h = min(760, work_h - 50)
         pos_x = left + max(16, (work_w - full_w) // 2)
         pos_y = top + max(16, (work_h - full_h) // 2)
 
@@ -494,11 +533,11 @@ if __name__ == "__main__":
             title="Ciel",
             url=f"{FLASK_URL}?v={int(time.time())}",
             maximized=False,
-            width=full_w,
-            height=full_h,
-            x=pos_x,
-            y=pos_y,
-            min_size=(800, 560),
+            width=int(full_w / init_scale),
+            height=int(full_h / init_scale),
+            x=int(pos_x / init_scale),
+            y=int(pos_y / init_scale),
+            min_size=(int(800 / init_scale), int(540 / init_scale)),
             resizable=True,
             hidden=start_hidden,
         )
