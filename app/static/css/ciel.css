@@ -2896,39 +2896,89 @@ body.mini-mode .ambient-bg {
    ========================================================================== */
 .top-bar {
   max-width: 100%;
+  width: 100%;
   box-sizing: border-box;
+  overflow: hidden;
+  gap: 12px;
 }
 
-@media (max-width: 1240px) {
+.top-bar-left {
+  flex-shrink: 0;
+}
+
+.top-bar-center {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.top-bar-right {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Hide text labels on workstation buttons across all standard High-DPI screens (<= 1680px)
+   so all action buttons (History, New Chat, Mini Orb, Companion, Memory, Power) are ALWAYS visible */
+@media (max-width: 1680px) {
   .session-selector-btn span:not(.badge-count) {
-    display: none;
+    display: none !important;
   }
   .session-selector-btn {
-    padding: 5px 8px;
+    padding: 6px 10px;
+    gap: 4px;
+    border-radius: var(--r-pill);
+    min-width: 34px;
+    height: 34px;
+    justify-content: center;
+    box-sizing: border-box;
+  }
+}
+
+@media (max-width: 1280px) {
+  .top-bar {
+    padding: 0 14px;
+    gap: 8px;
   }
   .telemetry-chip {
     padding: 3px 8px;
     gap: 5px;
   }
   .stat-bar-mini {
-    width: 32px;
+    width: 28px;
+  }
+  .voice-strip {
+    padding: 2px;
+    gap: 1px;
+  }
+  .voice-btn {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
   }
 }
 
-@media (max-width: 950px) {
+@media (max-width: 1100px) {
   .top-bar-center .telemetry-chip:nth-child(1),
   .top-bar-center .telemetry-chip:nth-child(2) {
-    display: none;
+    display: none !important;
   }
   .crumb-title {
-    display: none;
+    display: none !important;
   }
   .model-select {
-    max-width: 120px;
+    max-width: 130px;
   }
 }
 
-@media (max-height: 680px) {
+@media (max-width: 900px) {
+  .top-bar-center {
+    display: none !important;
+  }
+}
+
+@media (max-height: 740px) {
   .starter-prompts-bar {
     display: none !important;
   }
