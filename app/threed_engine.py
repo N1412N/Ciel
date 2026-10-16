@@ -1,7 +1,10 @@
 # CIEL 3D MODEL STUDIO ENGINE
-import os, time, math, base64
+# Local High-Fidelity Procedural 3D & AI Image-to-3D Reconstruction
+import os, time, math, base64, io
 import numpy as np
 import trimesh
+from PIL import Image, ImageFilter
+from scipy import ndimage
 
 OUTPUT_DIR = os.path.join(os.path.dirname(__file__), 'static', 'generated', '3d')
 os.makedirs(OUTPUT_DIR, exist_ok=True)
@@ -58,9 +61,9 @@ def create_mana_crystal(facets=6, height=2.4, radius=0.7, noise_scale=0.03):
     return mesh
 
 def create_cyber_blade(length=2.5, width=0.35, thickness=0.08):
-    blade = trimesh.creation.cone(radius=width*0.5, height=length*0.7, sections=4)
+    blade = trimesh.creation.cone(radius=width * 0.5, height=length * 0.7, sections=4)
     blade.apply_scale([0.2, 1.0, 1.0])
-    blade.apply_translation([0, length*0.25, 0])
+    blade.apply_translation([0, length * 0.25, 0])
     guard = trimesh.creation.box(extents=[width * 2.2, thickness * 1.5, width * 0.8])
     grip = trimesh.creation.cylinder(radius=thickness * 0.8, height=length * 0.3, sections=12)
     grip.apply_translation([0, -length * 0.15, 0])
@@ -145,7 +148,7 @@ def create_octagram_star_mesh(radius=1.2, height=0.35):
     combined.fix_normals()
     return combined
 
-def create_terrain_landscape(size=2.5, res=35, height_scale=0.45):
+def create_terrain_landscape(size=2.5, res=40, height_scale=0.45):
     x = np.linspace(-size * 0.5, size * 0.5, res)
     y = np.linspace(-size * 0.5, size * 0.5, res)
     X, Y = np.meshgrid(x, y)
@@ -164,23 +167,145 @@ def create_terrain_landscape(size=2.5, res=35, height_scale=0.45):
     mesh.fix_normals()
     return mesh
 
-def create_image_relief(image_path_or_b64, size=2.0, res=64, depth=0.35):
-    from PIL import Image
-    import io
-    if image_path_or_b64.startswith('data:image'):
-        b64_data = image_path_or_b64.split(',', 1)[1]
-        img = Image.open(io.BytesIO(base64.b64decode(b64_data)))
-    elif os.path.exists(image_path_or_b64):
-        img = Image.open(image_path_or_b64)
-    else:
+def _load_image_from_source(source):
+    """Load image from base64 data URI, local path, or URL."""
+    if not source:
+        return None
+    try:
+        if source.startswith('data:image'):
+            b64_data = source.split(',', 1)[1]
+            return Image.open(io.BytesIO(base64.b64decode(b64_data)))
+        if os.path.exists(source):
+            return Image.open(source)
+        app_dir = os.path.dirname(__file__)
+        for sub in ['images', os.path.join('generated', 'images')]:
+            c = os.path.join(app_dir, 'static', sub, os.path.basename(source))
+            if os.path.exists(c):
+                return Image.open(c)
+    except Exception as e:
+        print(f"[3D Engine] Image load error: {e}")
+    return None
+
+# =========================================================================
+# OPTION 3: LOCAL AI DEPTH SCULPTING (SOLID 3D RELIEF & MEDALLION)
+# =========================================================================
+def create_image_relief(image_input, size=2.0, res=64, depth=0.35, base_thickness=0.15, style='medallion'):
+    img = _load_image_from_source(image_input)
+    if not img:
         return create_terrain_landscape(size=size, res=res, height_scale=depth)
-    img = img.convert('L').resize((res, res), Image.Resampling.BILINEAR)
-    data = np.array(img, dtype=np.float32) / 255.0
+
+    img_l = img.convert('L').resize((res, res), Image.Resampling.BILINEAR)
+    data = np.array(img_l, dtype=np.float32) / 255.0
+
+    macro = ndimage.gaussian_filter(data, sigma=1.6)
+    gx = ndimage.sobel(data, axis=1)
+    gy = ndimage.sobel(data, axis=0)
+    edges = np.hypot(gx, gy)
+    max_e = np.max(edges)
+    if max_e > 0:
+        edges /= max_e
+
+    Z_elev = (macro * 0.72 + edges * 0.28) * depth
+
     x = np.linspace(-size * 0.5, size * 0.5, res)
     y = np.linspace(-size * 0.5, size * 0.5, res)
     X, Y = np.meshgrid(x, y)
-    Z = data * depth
-    verts = np.column_stack([X.ravel(), -Y.ravel(), Z.ravel()])
+
+    if style in ['medallion', 'coin']:
+        R = np.sqrt(X**2 + Y**2)
+        max_r = size * 0.48
+        border = np.clip((max_r - R) / (size * 0.04), 0.0, 1.0)
+        Z_elev = Z_elev * border
+        rim = np.exp(-((R - size * 0.44)**2) / (2 * (size * 0.035)**2)) * (depth * 0.5)
+        Z_elev += rim
+    elif style == 'shield':
+        curv = (1.0 - (X / (size * 0.55))**2) * depth * 0.4
+        Z_elev += np.maximum(0.0, curv)
+
+    top_verts = np.column_stack([X.ravel(), -Y.ravel(), Z_elev.ravel()])
+    bot_verts = np.column_stack([X.ravel(), -Y.ravel(), np.full(X.size, -base_thickness)])
+    all_verts = np.vstack([top_verts, bot_verts])
+    offset = res * res
+    faces = []
+
+    for i in range(res - 1):
+        for j in range(res - 1):
+            p1 = i * res + j
+            p2 = i * res + (j + 1)
+            p3 = (i + 1) * res + j
+            p4 = (i + 1) * res + (j + 1)
+            faces.append([p1, p3, p2])
+            faces.append([p2, p3, p4])
+
+    for i in range(res - 1):
+        for j in range(res - 1):
+            p1 = offset + i * res + j
+            p2 = offset + i * res + (j + 1)
+            p3 = offset + (i + 1) * res + j
+            p4 = offset + (i + 1) * res + (j + 1)
+            faces.append([p1, p2, p3])
+            faces.append([p2, p4, p3])
+
+    s_row = (res - 1) * res
+    for j in range(res - 1):
+        faces.append([j, j + 1, offset + j])
+        faces.append([j + 1, offset + j + 1, offset + j])
+        faces.append([s_row + j, offset + s_row + j, s_row + j + 1])
+        faces.append([s_row + j + 1, offset + s_row + j, offset + s_row + j + 1])
+
+    for i in range(res - 1):
+        faces.append([i * res, offset + i * res, (i + 1) * res])
+        faces.append([(i + 1) * res, offset + i * res, offset + (i + 1) * res])
+        faces.append([i * res + res - 1, (i + 1) * res + res - 1, offset + i * res + res - 1])
+        faces.append([(i + 1) * res + res - 1, offset + (i + 1) * res + res - 1, offset + i * res + res - 1])
+
+    mesh = trimesh.Trimesh(vertices=all_verts, faces=faces)
+    mesh.fix_normals()
+    return mesh
+
+# =========================================================================
+# OPTION 1: 360° BILATERAL VOLUMETRIC CARVING & FIGURINE ENGINE
+# =========================================================================
+def create_image_volumetric(image_input, size=2.0, res=54, thickness=0.45, with_pedestal=True):
+    img = _load_image_from_source(image_input)
+    if not img:
+        return create_mana_crystal()
+
+    img_rgba = img.convert('RGBA').resize((res, res), Image.Resampling.BILINEAR)
+    arr = np.array(img_rgba)
+    alpha = arr[:, :, 3] > 40
+    if not np.any(alpha):
+        gray = np.array(img.convert('L').resize((res, res), Image.Resampling.BILINEAR))
+        alpha = gray < 240
+
+    dist = ndimage.distance_transform_edt(alpha)
+    max_d = np.max(dist)
+    dist_norm = (dist / max_d) if max_d > 0 else np.zeros_like(dist, dtype=np.float32)
+    profile = np.power(dist_norm, 0.6)
+
+    lum = np.array(img_rgba.convert('L'), dtype=np.float32) / 255.0
+    gx = ndimage.sobel(lum, axis=1)
+    gy = ndimage.sobel(lum, axis=0)
+    detail = np.hypot(gx, gy)
+    max_e = np.max(detail)
+    if max_e > 0:
+        detail /= max_e
+
+    Z_front = (profile * 0.78 + detail * 0.22) * thickness
+    Z_back = -profile * (thickness * 0.72)
+
+    Z_front[~alpha] = 0.0
+    Z_back[~alpha] = 0.0
+
+    x = np.linspace(-size * 0.5, size * 0.5, res)
+    y = np.linspace(-size * 0.5, size * 0.5, res)
+    X, Y = np.meshgrid(x, y)
+
+    top_verts = np.column_stack([X.ravel(), -Y.ravel(), Z_front.ravel()])
+    bot_verts = np.column_stack([X.ravel(), -Y.ravel(), Z_back.ravel()])
+    all_verts = np.vstack([top_verts, bot_verts])
+    offset = res * res
+
     faces = []
     for i in range(res - 1):
         for j in range(res - 1):
@@ -190,15 +315,50 @@ def create_image_relief(image_path_or_b64, size=2.0, res=64, depth=0.35):
             p4 = (i + 1) * res + (j + 1)
             faces.append([p1, p3, p2])
             faces.append([p2, p3, p4])
-    mesh = trimesh.Trimesh(vertices=verts, faces=faces)
-    mesh.fix_normals()
-    return mesh
 
+    for i in range(res - 1):
+        for j in range(res - 1):
+            p1 = offset + i * res + j
+            p2 = offset + i * res + (j + 1)
+            p3 = offset + (i + 1) * res + j
+            p4 = offset + (i + 1) * res + (j + 1)
+            faces.append([p1, p2, p3])
+            faces.append([p2, p4, p3])
+
+    s_row = (res - 1) * res
+    for j in range(res - 1):
+        faces.append([j, j + 1, offset + j])
+        faces.append([j + 1, offset + j + 1, offset + j])
+        faces.append([s_row + j, offset + s_row + j, s_row + j + 1])
+        faces.append([s_row + j + 1, offset + s_row + j, offset + s_row + j + 1])
+
+    for i in range(res - 1):
+        faces.append([i * res, offset + i * res, (i + 1) * res])
+        faces.append([(i + 1) * res, offset + i * res, offset + (i + 1) * res])
+        faces.append([i * res + res - 1, (i + 1) * res + res - 1, offset + i * res + res - 1])
+        faces.append([(i + 1) * res + res - 1, offset + (i + 1) * res + res - 1, offset + i * res + res - 1])
+
+    fig_mesh = trimesh.Trimesh(vertices=all_verts, faces=faces)
+
+    if with_pedestal:
+        base = trimesh.creation.cylinder(radius=size * 0.55, height=size * 0.08, sections=32)
+        base.apply_translation([0, -size * 0.52, 0])
+        combined = trimesh.util.concatenate([fig_mesh, base])
+        combined.fix_normals()
+        return combined
+
+    fig_mesh.fix_normals()
+    return fig_mesh
+
+# =========================================================================
+# UNIFIED 3D GENERATION ROUTER
+# =========================================================================
 def generate_3d_model(preset='crystal', prompt='', params=None, image_input=None):
     params = params or {}
     t0 = time.time()
     preset_lower = (preset or '').lower().strip()
     prompt_lower = (prompt or '').lower().strip()
+
     if preset_lower in ['auto', 'custom', 'prompt', '']:
         if any(w in prompt_lower for w in ['sword', 'blade', 'weapon', 'katana']): preset_lower = 'sword'
         elif any(w in prompt_lower for w in ['shield', 'aegis', 'armor']): preset_lower = 'shield'
@@ -207,9 +367,13 @@ def generate_3d_model(preset='crystal', prompt='', params=None, image_input=None
         elif any(w in prompt_lower for w in ['torus', 'donut', 'mobius', 'ring']): preset_lower = 'torus'
         elif any(w in prompt_lower for w in ['drone', 'orb', 'sphere', 'scout']): preset_lower = 'drone'
         elif any(w in prompt_lower for w in ['terrain', 'landscape', 'mountain', 'wave']): preset_lower = 'terrain'
-        elif image_input: preset_lower = 'relief'
+        elif any(w in prompt_lower for w in ['volumetric', '360', 'figurine', 'character']): preset_lower = 'volumetric'
+        elif image_input or any(w in prompt_lower for w in ['relief', 'medallion', 'coin']): preset_lower = 'relief'
         else: preset_lower = 'crystal'
+
     scale = float(params.get('scale', 1.0))
+    res = int(params.get('resolution', 64))
+
     if preset_lower == 'sword':
         mesh = create_cyber_blade(length=2.5 * scale, width=float(params.get('width', 0.35)), thickness=float(params.get('thickness', 0.08)))
         display_name = 'Cybernetic Mana Blade'
@@ -230,14 +394,21 @@ def generate_3d_model(preset='crystal', prompt='', params=None, image_input=None
         mesh = create_sci_fi_drone(radius=0.9 * scale)
         display_name = 'Autonomous Scout Orb Drone'
     elif preset_lower == 'terrain':
-        mesh = create_terrain_landscape(size=2.5 * scale, res=int(params.get('resolution', 35)), height_scale=float(params.get('depth', 0.45)))
+        mesh = create_terrain_landscape(size=2.5 * scale, res=res, height_scale=float(params.get('depth', 0.45)))
         display_name = 'Topological Heightfield Matrix'
-    elif preset_lower == 'relief' and image_input:
-        mesh = create_image_relief(image_input, size=2.0 * scale, res=int(params.get('resolution', 64)), depth=float(params.get('depth', 0.35)))
-        display_name = '3D Image Relief Bas-Relief Plaque'
+    elif preset_lower in ['volumetric', 'figurine']:
+        thickness = float(params.get('thickness', 0.45))
+        mesh = create_image_volumetric(image_input, size=2.0 * scale, res=res, thickness=thickness, with_pedestal=params.get('pedestal', True))
+        display_name = '360° Anime Volumetric Figurine Mesh'
+    elif preset_lower in ['relief', 'medallion', 'coin']:
+        style = params.get('style', 'medallion')
+        depth = float(params.get('depth', 0.35))
+        mesh = create_image_relief(image_input, size=2.0 * scale, res=res, depth=depth, style=style)
+        display_name = f'3D AI Bas-Relief Sculpture ({style.title()})'
     else:
         mesh = create_mana_crystal(facets=int(params.get('facets', 6)), height=2.4 * scale, radius=float(params.get('radius', 0.7)))
         display_name = 'Tensura Resonant Mana Crystal'
+
     mesh.apply_translation(-mesh.centroid)
     timestamp = int(time.time() * 1000)
     file_id = f'ciel_3d_{preset_lower}_{timestamp}'
@@ -247,6 +418,7 @@ def generate_3d_model(preset='crystal', prompt='', params=None, image_input=None
     obj_path = os.path.join(OUTPUT_DIR, obj_filename)
     stl_path = os.path.join(OUTPUT_DIR, stl_filename)
     glb_path = os.path.join(OUTPUT_DIR, glb_filename)
+
     mesh.export(obj_path, file_type='obj')
     mesh.export(stl_path, file_type='stl')
     try:
@@ -254,8 +426,10 @@ def generate_3d_model(preset='crystal', prompt='', params=None, image_input=None
         has_glb = True
     except Exception:
         has_glb = False
+
     duration = round((time.time() - t0) * 1000, 1)
     bounds = mesh.bounding_box.extents.tolist() if hasattr(mesh, 'bounding_box') else [1.0, 1.0, 1.0]
+
     return {
         'status': 'success',
         'name': display_name,

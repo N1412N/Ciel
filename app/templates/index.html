@@ -748,6 +748,7 @@
                 <button class="ide-action-btn" id="btn-download-diff"><i class="fas fa-download"></i> Download PNG</button>
                 <button class="ide-action-btn" id="btn-view-diff-fullscreen"><i class="fas fa-expand"></i> Fullscreen</button>
                 <button class="ide-action-btn" id="btn-diff-to-primitive"><i class="fas fa-shapes"></i> Vectorize in Primitive</button>
+                <button class="ide-action-btn primary" id="btn-diff-to-threed" style="background: linear-gradient(135deg, #0ea5e9, #6366f1); color: #fff;"><i class="fas fa-cube"></i> Convert to 3D Mesh</button>
               </div>
             </div>
 
@@ -814,6 +815,8 @@
                 <span class="badge-ready">Local Engine Active</span>
               </div>
               <select class="input-styled" id="threed-preset-select">
+                <option value="volumetric">Option 1: 360° Anime Volumetric Figurine Mesh (Full Turnaround)</option>
+                <option value="relief">Option 3: 3D AI Bas-Relief Sculpture (Medallion / Plaque / Shield)</option>
                 <option value="crystal" selected>Tensura Mana Crystal (Resonant Polyhedron)</option>
                 <option value="sword">Cybernetic Mana Blade (Sword & Crossguard)</option>
                 <option value="shield">Aegis Runic Guardian Shield (Convex Armor)</option>
@@ -822,7 +825,6 @@
                 <option value="torus">Hyperbolic Sacred Mobius Torus (Twisted)</option>
                 <option value="drone">Autonomous Scout Orb Drone (Sci-Fi Sphere)</option>
                 <option value="terrain">Topological Heightfield Matrix (Wave Landscape)</option>
-                <option value="relief">2D Image to 3D Bas-Relief Plaque</option>
               </select>
 
               <!-- Prompt Input -->
@@ -831,16 +833,33 @@
                 <input type="text" class="input-styled" id="threed-prompt-input" placeholder="e.g. crystal, cyber sword, aegis shield, gear, sacred octagram...">
               </div>
 
-              <!-- Image Input for Relief Mode -->
+              <!-- Image Input for 2D to 3D Modes -->
               <div id="threed-image-section" style="display: none; margin-top: 10px;">
-                <label style="font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; display: block;">Source Image for 3D Relief</label>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                  <label style="font-size: 12px; color: var(--text-secondary); margin: 0; display: block;">Source 2D Artwork</label>
+                  <span id="threed-image-mode-badge" class="badge-ready" style="font-size: 10px; padding: 2px 6px;">Option 1: 360° Volumetric</span>
+                </div>
                 <input type="file" id="threed-file-input" accept="image/*" style="display: none;">
                 <div class="dropzone-box" id="threed-dropzone" style="padding: 12px; cursor: pointer;">
                   <div id="threed-drop-prompt">
                     <i class="fas fa-image" style="font-size: 20px; color: var(--cyan);"></i>
-                    <span style="font-size: 11px; color: var(--text-secondary); display: block; margin-top: 4px;">Click to load 2D image for 3D relief</span>
+                    <span style="font-size: 11px; color: var(--text-secondary); display: block; margin-top: 4px;">Click to load 2D image or drag anime creation here</span>
                   </div>
-                  <img id="threed-img-preview" src="" alt="Preview" style="display: none; max-width: 100%; max-height: 80px; border-radius: 6px; margin: 0 auto;">
+                  <img id="threed-img-preview" src="" alt="Preview" style="display: none; max-width: 100%; max-height: 90px; border-radius: 6px; margin: 0 auto; object-fit: contain;">
+                </div>
+                <!-- Sub-style selectors for 2D->3D -->
+                <div id="threed-relief-styles" style="margin-top: 8px; display: none;">
+                  <label style="font-size: 11px; color: var(--text-secondary); margin-bottom: 4px; display: block;">Sculpt Base Archetype</label>
+                  <select class="input-styled" id="threed-relief-style-select" style="font-size: 11px; padding: 4px 8px;">
+                    <option value="medallion" selected>Round Medallion / Commemorative Coin</option>
+                    <option value="plaque">Studio Plaque / Framed Relief</option>
+                    <option value="shield">Runic Aegis Curving Shield</option>
+                  </select>
+                </div>
+                <div id="threed-volumetric-options" style="margin-top: 8px; display: none;">
+                  <label style="font-size: 11px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                    <input type="checkbox" id="threed-pedestal-check" checked style="accent-color: var(--cyan);"> Include Tabletop Display Pedestal
+                  </label>
                 </div>
               </div>
 

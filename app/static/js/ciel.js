@@ -2264,6 +2264,22 @@
         showToast('Image loaded into Primitive Studio!', 'success');
       });
     }
+
+    // Convert Anime Art to 3D Mesh (Options 1 & 3)
+    if ($('btn-diff-to-threed')) {
+      $('btn-diff-to-threed').addEventListener('click', () => {
+        const imgUrl = state.diffusion.imageUrl || (state.diffusion.imagePath ? '/static/images/' + state.diffusion.imagePath : '');
+        if (!imgUrl) {
+          showToast('No artwork generated yet to convert to 3D.', 'warning');
+          return;
+        }
+        if (typeof window.loadArtInto3D === 'function') {
+          window.loadArtInto3D(imgUrl, 'volumetric');
+        } else {
+          switchView('threed');
+        }
+      });
+    }
   }
 
   async function generateDiffusionImage() {

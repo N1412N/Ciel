@@ -2,6 +2,8 @@
    CIEL 3D MODEL STUDIO — THREE.JS WEBGL VIEWPORT & CONTROLS
    Pure client-side WebGL interactive 3D inspection, material shading,
    and procedural mesh integration.
+   Option 1: 360° Volumetric Mesh Bridge
+   Option 3: Local AI Depth Sculpting
    ========================================================================== */
 
 (function () {
@@ -94,7 +96,7 @@
     gridHelper.position.y = -1.2;
     scene.add(gridHelper);
 
-    // 7. Instant Initial Placeholder Mesh (No blank screen!)
+    // 7. Instant Initial Placeholder Mesh
     createImmediatePlaceholder();
 
     // 8. Event Handlers & Resize
@@ -104,8 +106,10 @@
     // 9. Animation Loop
     animate();
 
-    // 10. Generate full backend procedural model
-    generateModel('crystal');
+    // 10. Generate initial preset
+    const presetSelect = byId('threed-preset-select');
+    const initialPreset = presetSelect ? presetSelect.value : 'crystal';
+    generateModel(initialPreset);
   }
 
   function createImmediatePlaceholder() {
@@ -286,6 +290,21 @@
     const scale = scaleSlider ? parseFloat(scaleSlider.value) : 1.0;
     const complexity = complexitySlider ? parseInt(complexitySlider.value) : 6;
 
+    const reliefStyleSelect = byId('threed-relief-style-select');
+    const pedestalCheck = byId('threed-pedestal-check');
+
+    const params = {
+      scale: scale,
+      facets: complexity,
+      teeth: complexity,
+      twists: Math.max(2, Math.floor(complexity / 3)),
+      resolution: Math.max(48, Math.min(96, complexity * 8)),
+      depth: 0.35 * scale,
+      thickness: 0.45 * scale,
+      style: reliefStyleSelect ? reliefStyleSelect.value : 'medallion',
+      pedestal: pedestalCheck ? pedestalCheck.checked : true
+    };
+
     if (overlay) overlay.style.display = 'flex';
 
     try {
@@ -295,7 +314,7 @@
         body: JSON.stringify({
           preset: preset,
           prompt: prompt,
-          params: { scale: scale, facets: complexity, teeth: complexity, twists: Math.max(2, Math.floor(complexity / 3)) },
+          params: params,
           image_b64: currentImageB64
         })
       });
@@ -337,12 +356,40 @@
       });
     }
 
+    function updateImageSectionVisibility(val) {
+      const imgSec = byId('threed-image-section');
+      const badge = byId('threed-image-mode-badge');
+      const reliefStyles = byId('threed-relief-styles');
+      const volOptions = byId('threed-volumetric-options');
+
+      if (val === 'volumetric') {
+        if (imgSec) imgSec.style.display = 'block';
+        if (badge) {
+          badge.textContent = 'Option 1: 360° Volumetric Figurine';
+          badge.style.background = 'rgba(56, 189, 248, 0.15)';
+          badge.style.color = '#38bdf8';
+        }
+        if (volOptions) volOptions.style.display = 'block';
+        if (reliefStyles) reliefStyles.style.display = 'none';
+      } else if (val === 'relief') {
+        if (imgSec) imgSec.style.display = 'block';
+        if (badge) {
+          badge.textContent = 'Option 3: AI Depth Sculpt';
+          badge.style.background = 'rgba(246, 196, 83, 0.15)';
+          badge.style.color = '#f6c453';
+        }
+        if (volOptions) volOptions.style.display = 'none';
+        if (reliefStyles) reliefStyles.style.display = 'block';
+      } else {
+        if (imgSec) imgSec.style.display = 'none';
+      }
+    }
+
     if (presetSelect) {
       presetSelect.addEventListener('change', (e) => {
-        const val = e.target.value;
-        const imgSec = byId('threed-image-section');
-        if (imgSec) imgSec.style.display = (val === 'relief') ? 'block' : 'none';
+        updateImageSectionVisibility(e.target.value);
       });
+      updateImageSectionVisibility(presetSelect.value);
     }
 
     document.querySelectorAll('.threed-mat-btn').forEach((btn) => {
@@ -468,6 +515,37 @@
       });
     }
   }
+
+  // Public bridge function to load 2D artwork directly into 3D Studio
+  window.loadArtInto3D = function (imageUrl, mode) {
+    mode = mode || 'volumetric';
+    const threedNav = byId('nav-threed');
+    if (threedNav) threedNav.click();
+
+    setTimeout(() => {
+      init3DStudio();
+      const presetSelect = byId('threed-preset-select');
+      if (presetSelect) {
+        presetSelect.value = mode;
+        presetSelect.dispatchEvent(new Event('change'));
+      }
+
+      currentImageB64 = imageUrl;
+      const preview = byId('threed-img-preview');
+      const promptEl = byId('threed-drop-prompt');
+      if (preview) {
+        preview.src = imageUrl;
+        preview.style.display = 'block';
+      }
+      if (promptEl) promptEl.style.display = 'none';
+
+      // Auto sculpt model in viewport
+      generateModel(mode);
+      if (typeof showToast === 'function') {
+        showToast('Artwork loaded into 3D Studio! Reconstructing geometry...', 'info');
+      }
+    }, 150);
+  };
 
   window.init3DStudio = init3DStudio;
   window.resize3DStudio = onWindowResize;
