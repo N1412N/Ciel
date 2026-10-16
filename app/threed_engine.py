@@ -167,6 +167,28 @@ def create_terrain_landscape(size=2.5, res=40, height_scale=0.45):
     mesh.fix_normals()
     return mesh
 
+def _get_default_concept_image(kind='volumetric'):
+    """Generates an iconic default anime concept image if no image is uploaded."""
+    img = Image.new('RGBA', (128, 128), (0, 0, 0, 0))
+    from PIL import ImageDraw
+    draw = ImageDraw.Draw(img)
+    if kind == 'volumetric':
+        # Tensura Slime Mascot Figurine Silhouette
+        draw.ellipse([24, 42, 104, 112], fill=(56, 189, 248, 255), outline=(255, 255, 255, 255), width=3)
+        draw.polygon([(64, 18), (56, 44), (72, 44)], fill=(246, 196, 83, 255))
+        draw.ellipse([42, 60, 52, 78], fill=(15, 23, 42, 255))
+        draw.ellipse([76, 60, 86, 78], fill=(15, 23, 42, 255))
+        draw.ellipse([45, 63, 49, 70], fill=(255, 255, 255, 255))
+        draw.ellipse([79, 63, 83, 70], fill=(255, 255, 255, 255))
+    else:
+        # Great Sage Runic Crest / Medallion
+        draw.ellipse([14, 14, 114, 114], fill=(246, 196, 83, 255), outline=(255, 255, 255, 255), width=4)
+        for i in range(8):
+            a = i * math.pi / 4
+            draw.line([(64, 64), (int(64 + 44 * math.cos(a)), int(64 + 44 * math.sin(a)))], fill=(255, 255, 255, 255), width=3)
+        draw.ellipse([44, 44, 84, 84], fill=(56, 189, 248, 255), outline=(255, 255, 255, 255), width=3)
+    return img
+
 def _load_image_from_source(source):
     """Load image from base64 data URI, local path, or URL."""
     if not source:
@@ -192,7 +214,7 @@ def _load_image_from_source(source):
 def create_image_relief(image_input, size=2.0, res=64, depth=0.35, base_thickness=0.15, style='medallion'):
     img = _load_image_from_source(image_input)
     if not img:
-        return create_terrain_landscape(size=size, res=res, height_scale=depth)
+        img = _get_default_concept_image('relief')
 
     img_l = img.convert('L').resize((res, res), Image.Resampling.BILINEAR)
     data = np.array(img_l, dtype=np.float32) / 255.0
@@ -269,7 +291,7 @@ def create_image_relief(image_input, size=2.0, res=64, depth=0.35, base_thicknes
 def create_image_volumetric(image_input, size=2.0, res=54, thickness=0.45, with_pedestal=True):
     img = _load_image_from_source(image_input)
     if not img:
-        return create_mana_crystal()
+        img = _get_default_concept_image('volumetric')
 
     img_rgba = img.convert('RGBA').resize((res, res), Image.Resampling.BILINEAR)
     arr = np.array(img_rgba)

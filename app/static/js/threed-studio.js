@@ -108,7 +108,7 @@
 
     // 10. Generate initial preset
     const presetSelect = byId('threed-preset-select');
-    const initialPreset = presetSelect ? presetSelect.value : 'crystal';
+    const initialPreset = presetSelect ? presetSelect.value : 'octagram';
     generateModel(initialPreset);
   }
 
@@ -387,10 +387,34 @@
 
     if (presetSelect) {
       presetSelect.addEventListener('change', (e) => {
-        updateImageSectionVisibility(e.target.value);
+        const val = e.target.value;
+        updateImageSectionVisibility(val);
+        // Instant live viewport update upon dropdown selection change!
+        generateModel(val);
       });
       updateImageSectionVisibility(presetSelect.value);
     }
+
+    // Quick Samples Click Handlers
+    document.querySelectorAll('.threed-sample-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sampleType = btn.dataset.sample;
+        const presetVal = (presetSelect && ['volumetric', 'relief'].includes(presetSelect.value)) ? presetSelect.value : 'volumetric';
+        if (presetSelect && presetSelect.value !== presetVal) {
+          presetSelect.value = presetVal;
+          updateImageSectionVisibility(presetVal);
+        }
+        currentImageB64 = ''; // Clears custom upload to trigger high-quality procedural concept
+        const preview = byId('threed-img-preview');
+        const promptEl = byId('threed-drop-prompt');
+        if (preview) preview.style.display = 'none';
+        if (promptEl) promptEl.style.display = 'block';
+        generateModel(presetVal);
+        if (typeof showToast === 'function') {
+          showToast(`Reconstructing 3D ${sampleType === 'mascot' ? 'Anime Mascot' : 'Runic Crest'}...`, 'info');
+        }
+      });
+    });
 
     document.querySelectorAll('.threed-mat-btn').forEach((btn) => {
       btn.addEventListener('click', () => {

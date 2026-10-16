@@ -811,20 +811,24 @@
             <!-- Left Controls Sidebar -->
             <div class="primitive-control-card">
               <div class="diff-model-header">
-                <label style="font-size: 12px; color: var(--text-secondary); font-weight: 600;">3D Mesh Archetype</label>
-                <span class="badge-ready">Local Engine Active</span>
+                <label style="font-size: 12px; color: var(--text-secondary); font-weight: 600;">3D Model Selection</label>
+                <span class="badge-ready" id="threed-engine-badge">Ready</span>
               </div>
-              <select class="input-styled" id="threed-preset-select">
-                <option value="volumetric">Option 1: 360° Anime Volumetric Figurine Mesh (Full Turnaround)</option>
-                <option value="relief">Option 3: 3D AI Bas-Relief Sculpture (Medallion / Plaque / Shield)</option>
-                <option value="crystal" selected>Tensura Mana Crystal (Resonant Polyhedron)</option>
-                <option value="sword">Cybernetic Mana Blade (Sword & Crossguard)</option>
-                <option value="shield">Aegis Runic Guardian Shield (Convex Armor)</option>
-                <option value="octagram">Tensura Great Sage Octagram (8-Pointed Star)</option>
-                <option value="gear">Mechanical Involute Precision Gear (12T)</option>
-                <option value="torus">Hyperbolic Sacred Mobius Torus (Twisted)</option>
-                <option value="drone">Autonomous Scout Orb Drone (Sci-Fi Sphere)</option>
-                <option value="terrain">Topological Heightfield Matrix (Wave Landscape)</option>
+              <select class="input-styled" id="threed-preset-select" style="cursor: pointer; font-weight: 600; padding: 9px 12px;">
+                <optgroup label="✨ AI Image-to-3D Reconstruction">
+                  <option value="volumetric">Option 1: 360° Anime Volumetric Figurine (Full Turnaround)</option>
+                  <option value="relief">Option 3: Local AI Depth Sculpting (Bas-Relief & Coin)</option>
+                </optgroup>
+                <optgroup label="⚙️ Procedural 3D Archetypes (Offline)">
+                  <option value="octagram" selected>Tensura Great Sage Octagram (8-Pointed Star)</option>
+                  <option value="crystal">Tensura Mana Crystal (Resonant Polyhedron)</option>
+                  <option value="sword">Cybernetic Mana Blade (Sword & Crossguard)</option>
+                  <option value="shield">Aegis Runic Guardian Shield (Convex Armor)</option>
+                  <option value="gear">Mechanical Involute Precision Gear (12T)</option>
+                  <option value="torus">Hyperbolic Sacred Mobius Torus (Twisted)</option>
+                  <option value="drone">Autonomous Scout Orb Drone (Sci-Fi Sphere)</option>
+                  <option value="terrain">Topological Heightfield Matrix (Wave Landscape)</option>
+                </optgroup>
               </select>
 
               <!-- Prompt Input -->
@@ -847,6 +851,11 @@
                   </div>
                   <img id="threed-img-preview" src="" alt="Preview" style="display: none; max-width: 100%; max-height: 90px; border-radius: 6px; margin: 0 auto; object-fit: contain;">
                 </div>
+                  <div class="threed-samples-row" style="display: flex; gap: 5px; margin-top: 6px; align-items: center; flex-wrap: wrap;">
+                    <span style="font-size: 10px; color: var(--text-muted);">Quick Samples:</span>
+                    <button type="button" class="style-chip threed-sample-btn" data-sample="mascot" style="font-size: 10px; padding: 2px 7px; cursor: pointer;">✦ Tensura Mascot</button>
+                    <button type="button" class="style-chip threed-sample-btn" data-sample="crest" style="font-size: 10px; padding: 2px 7px; cursor: pointer;">✦ Runic Crest</button>
+                  </div>
                 <!-- Sub-style selectors for 2D->3D -->
                 <div id="threed-relief-styles" style="margin-top: 8px; display: none;">
                   <label style="font-size: 11px; color: var(--text-secondary); margin-bottom: 4px; display: block;">Sculpt Base Archetype</label>

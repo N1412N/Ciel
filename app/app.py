@@ -96,7 +96,7 @@ _tts_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ciel_tts")
 
 @app.after_request
 def apply_cache_headers(response):
-    if request.path.startswith("/api/") or request.path == "/":
+    if request.path.startswith("/api/") or request.path.startswith("/static/") or request.path == "/":
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"]        = "no-cache"
         response.headers["Expires"]       = "0"

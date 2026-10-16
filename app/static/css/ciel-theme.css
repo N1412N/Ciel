@@ -380,3 +380,25 @@ html.ciel-hidden *::after {
   color: var(--sage-cyan) !important;
   background: rgba(103, 232, 249, 0.12) !important;
 }
+
+/* 3D Model Selection Dropdown Styling */
+select.input-styled {
+  background-color: #0b1120 !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(56, 189, 248, 0.3) !important;
+  cursor: pointer;
+  appearance: auto;
+}
+select.input-styled optgroup {
+  background-color: #060913 !important;
+  color: #38bdf8 !important;
+  font-weight: 700 !important;
+  font-size: 11px !important;
+  padding: 6px 4px !important;
+}
+select.input-styled option {
+  background-color: #0b1120 !important;
+  color: #e2e8f0 !important;
+  padding: 8px 12px !important;
+  font-weight: 500 !important;
+}
