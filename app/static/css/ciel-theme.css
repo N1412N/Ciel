@@ -407,28 +407,35 @@ select.input-styled option {
 /* ============================================================
    AVATAR SYSTEM: OPTION A (DESKTOP PET) & OPTION B (EMBEDDED)
    ============================================================ */
+
+.top-bar,
+.top-bar-right {
+  overflow: visible !important;
+}
+
 .avatar-dropdown-wrapper {
-  position: relative;
-  display: inline-block;
+  position: relative !important;
+  display: inline-block !important;
+  overflow: visible !important;
 }
 
 .avatar-dropdown-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  width: 250px;
-  background: rgba(13, 17, 28, 0.94);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(239, 68, 68, 0.35);
-  border-radius: 16px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65), 0 0 20px rgba(239, 68, 68, 0.2);
-  padding: 6px;
+  position: absolute !important;
+  top: calc(100% + 8px) !important;
+  right: 0 !important;
+  width: 270px !important;
+  background: rgba(13, 17, 28, 0.98) !important;
+  backdrop-filter: blur(25px) !important;
+  -webkit-backdrop-filter: blur(25px) !important;
+  border: 1px solid rgba(236, 72, 153, 0.5) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.9), 0 0 25px rgba(236, 72, 153, 0.3) !important;
+  padding: 8px !important;
   display: none;
-  flex-direction: column;
-  gap: 4px;
-  z-index: 9999;
-  animation: fadeInDown 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  flex-direction: column !important;
+  gap: 5px !important;
+  z-index: 999999 !important;
+  animation: fadeInDown 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
 }
 
 .avatar-dropdown-menu.active {
@@ -558,4 +565,33 @@ select.input-styled option {
   text-align: center;
   margin-top: 6px;
   line-height: 1.3;
+}
+
+
+.btn-avatar-pill {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 5px 12px !important;
+  border-radius: 20px !important;
+  background: rgba(236, 72, 153, 0.18) !important;
+  border: 1px solid rgba(236, 72, 153, 0.45) !important;
+  color: #fbcfe8 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+  transition: all 0.2s ease !important;
+  flex-shrink: 0 !important;
+}
+
+.btn-avatar-pill:hover {
+  background: rgba(236, 72, 153, 0.32) !important;
+  border-color: #ec4899 !important;
+  box-shadow: 0 0 14px rgba(236, 72, 153, 0.45) !important;
+  color: #fff !important;
+}
+
+.btn-avatar-pill span {
+  display: inline-block !important;
+  white-space: nowrap !important;
 }
