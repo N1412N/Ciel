@@ -53,3 +53,5 @@ ciel_backend.zip
 .env
 .env.local
 *.secret
+
+chats/mem0_storage/

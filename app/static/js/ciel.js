@@ -20,6 +20,7 @@
     models: [],
     selectedModel: 'ciel-auto',
     agentMode: true,
+    handsfreeDirectAction: localStorage.getItem('ciel_handsfree_direct') !== 'false',
     ttsEnabled: false,
     wakeActive: false,
     isListening: false,
@@ -1449,8 +1450,14 @@
         const spoken = data.transcript.trim();
         $('chat-input').value = spoken;
         $('chat-input').focus();
-        showToast(`Heard: "${spoken}"`, 'success');
-        promptCommandConfirmation(spoken);
+        if (state.handsfreeDirectAction !== false) {
+          showToast(`[Hands-Free] Executing: "${spoken}"`, 'success');
+          speakText('Executing now, Master.', true);
+          sendChatMessage();
+        } else {
+          showToast(`Heard: "${spoken}"`, 'success');
+          promptCommandConfirmation(spoken);
+        }
       } else {
         showToast('No speech detected', 'info');
       }
@@ -1544,8 +1551,16 @@
         }
         const directive = (data.event.directive || '').trim();
         if (directive && directive.length >= 2) {
-          showToast(`Wake directive: "${directive}"`, 'info');
-          promptCommandConfirmation(directive);
+          if (state.handsfreeDirectAction !== false) {
+            showToast(`[Hands-Free] Executing: "${directive}"`, 'success');
+            speakText('Understood. Executing now, Master.', true);
+            const input = $('chat-input');
+            if (input) input.value = directive;
+            sendChatMessage();
+          } else {
+            showToast(`Wake directive: "${directive}"`, 'info');
+            promptCommandConfirmation(directive);
+          }
         } else {
           showToast('Wake word detected — listening...', 'info');
           speakText('Yes, Master? I am listening.', true);
