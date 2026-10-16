@@ -1736,6 +1736,29 @@ def tool_deep_research(query: str, max_sources: int = 3) -> str:
         return tool_web_search(query)
 
 
+
+def tool_browse_web(task: str, visible: bool = False, max_steps: int = 15) -> str:
+    """Autonomous Web Operator (browser-use): Navigates websites, clicks, types, searches,
+    extracts information, fills forms, and solves multi-step online tasks.
+    Args: task, visible, max_steps
+    """
+    if not request_permission("AUTONOMOUS BROWSER TASK", f"Execute autonomous web task: '{task}' (visible={visible})"):
+        return f"[DENIED] Master cancelled permission to execute autonomous browser task: {task}"
+
+    try:
+        from browser_agent import run_browser_task
+        res = run_browser_task(task=task, visible=bool(visible), max_steps=int(max_steps or 15))
+        if res.get("status") == "success":
+            urls_str = ", ".join(res.get("urls", []))
+            return f"[BROWSER SUCCESS]\nTask: {task}\nResult: {res.get('result')}\nVisited URLs: {urls_str}\nSteps taken: {res.get('steps_count')}"
+        elif res.get("status") == "partial":
+            urls_str = ", ".join(res.get("urls", []))
+            return f"[BROWSER COMPLETED]\nTask: {task}\nResult: {res.get('result')}\nVisited URLs: {urls_str}\nSteps taken: {res.get('steps_count')}"
+        else:
+            return f"[BROWSER ERROR] Task: {task}\nFailed: {res.get('message', 'Unknown error')}"
+    except Exception as e:
+        return f"[BROWSER EXCEPTION] Failed to execute web task: {e}"
+
 def tool_inspect_screen_context() -> str:
     """Mirix-style on-screen visual and active window context inspector."""
     import ctypes
@@ -3233,7 +3256,23 @@ TOOLS = {
         "timeout_seconds": 10,
         "allowed_arguments": {"action": (str,), "value": (int, float, type(None))},
     },
-    "deep_research": {
+        "browse_web": {
+        "fn": tool_browse_web,
+        "description": "Autonomous AI Web Operator (browser-use): Navigates websites, clicks, types, searches, extracts information, fills forms, and solves multi-step online tasks. Args: task, visible (optional bool, default False), max_steps (optional int, default 15)",
+        "risk_level": ToolRiskLevel.COMPUTER_AUTOMATION,
+        "requires_permission": True,
+        "timeout_seconds": 120,
+        "allowed_arguments": {"task": (str,), "visible": (bool, type(None)), "max_steps": (int, type(None))},
+    },
+    "browse_web_autonomous": {
+        "fn": tool_browse_web,
+        "description": "Alias for browse_web: Autonomous AI Web Operator (browser-use). Args: task, visible (optional bool), max_steps (optional int)",
+        "risk_level": ToolRiskLevel.COMPUTER_AUTOMATION,
+        "requires_permission": True,
+        "timeout_seconds": 120,
+        "allowed_arguments": {"task": (str,), "visible": (bool, type(None)), "max_steps": (int, type(None))},
+    },
+"deep_research": {
         "fn": tool_deep_research,
         "description": "Perform multi-source web research with summaries and citations. Args: query, max_sources",
         "risk_level": ToolRiskLevel.NETWORK_ACCESS,
@@ -3427,6 +3466,7 @@ To invoke tools, output a JSON block in this exact format:
 {"tool": "<tool_name>", "args": {<arguments>}}
 ```
 Core Directives & Tools:
+- browse_web: Autonomous web operator (browser-use) to navigate websites, research, fill forms, or interact with web pages. Args: {"task": "...", "visible": false}
 - execute_computer_task: For app/website tasks (e.g. Canva, Docs, Notion, Sheets). Args: {"target": "...", "task_description": "..."}
 - computer_mouse / computer_keyboard / computer_see: For direct OS input or screen inspection.
 - generate_primitive_art: For geometric polygon/vector art. Args: {"image_path": "...", "num_shapes": 60, "mode": "triangle"}
@@ -3595,6 +3635,8 @@ def parse_and_execute_tool_call(response_text: str, user_text: str = ""):
 
         # Standardize common LLM parameter aliases to avoid spurious tool argument rejections
         ALIAS_MAP = {
+            "browse_web": {"prompt": "task", "query": "task", "instruction": "task", "url": "task", "goal": "task"},
+            "browse_web_autonomous": {"prompt": "task", "query": "task", "instruction": "task", "url": "task", "goal": "task"},
             "open_application": {"app_name": "target", "app": "target", "application": "target", "name": "target", "url": "target", "path": "target", "target_app": "target"},
             "computer_keyboard": {"content": "text", "string": "text", "value": "text", "message": "text"},
             "run_command": {"cmd": "command", "script": "command", "shell_command": "command"},
