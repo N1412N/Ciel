@@ -372,39 +372,6 @@
             <span>New Chat</span>
           </button>
 
-          
-          <!-- Visual Avatar Mode Selector (Option A Desktop Pet / Option B Embedded / Off) -->
-          <div class="avatar-dropdown-wrapper" id="avatar-mode-dropdown-wrapper">
-            <button class="btn-avatar-pill" id="btn-avatar-mode" title="Visual Avatar: Floating Desktop Pet (Option A) or Embedded (Option B)">
-              <i class="fas fa-user-astronaut" style="color: #ec4899;"></i>
-              <span id="avatar-mode-label">Avatar: Off</span>
-              <i class="fas fa-chevron-down" style="font-size: 8px; opacity: 0.7; margin-left: 2px;"></i>
-            </button>
-            <div class="avatar-dropdown-menu" id="avatar-dropdown-menu">
-              <div class="avatar-opt-item" data-mode="off">
-                <i class="fas fa-times-circle" style="color: #94a3b8;"></i>
-                <div>
-                  <strong>Avatar: Off</strong>
-                  <div class="opt-sub">Standard Ciel layout</div>
-                </div>
-              </div>
-              <div class="avatar-opt-item" data-mode="embedded">
-                <i class="fas fa-id-badge" style="color: var(--cyan);"></i>
-                <div>
-                  <strong>Option B: Embedded Avatar</strong>
-                  <div class="opt-sub">Interactive character inside Ciel UI</div>
-                </div>
-              </div>
-              <div class="avatar-opt-item" data-mode="pet">
-                <i class="fas fa-paw" style="color: #ec4899;"></i>
-                <div>
-                  <strong>Option A: Floating Desktop Pet</strong>
-                  <div class="opt-sub">Transparent floating pet on Windows</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
           <!-- Mini Floating Orb Companion Toggle -->
           <button class="session-selector-btn" id="btn-toggle-mini-mode" title="Switch to Mini Floating Orb Companion (Alt+M)">
             <i class="fas fa-compress-alt" style="color: var(--cyan);"></i>
@@ -433,52 +400,6 @@
              ========================================== -->
         <section class="view-panel chat-view active" id="view-chat">
           <div class="chat-feed" id="chat-feed">
-          <!-- Embedded Character Avatar Card (Option B) -->
-          <div class="ciel-embedded-avatar-card hidden" id="ciel-embedded-avatar">
-            <div class="embedded-avatar-header">
-              <span>MANAS CIEL</span>
-              <button class="embedded-avatar-close" id="btn-close-embedded-avatar" title="Hide Avatar"><i class="fas fa-times"></i></button>
-            </div>
-            <svg class="embedded-avatar-svg" id="embeddedAvatarSvg" viewBox="0 0 200 240" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <circle cx="100" cy="115" r="75" fill="url(#coreGlowEmb)" opacity="0.3" />
-              <path d="M45 100 C30 150 40 210 65 230 C80 200 75 160 80 130 Z" fill="#93c5fd" opacity="0.85"/>
-              <path d="M155 100 C170 150 160 210 135 230 C120 200 125 160 120 130 Z" fill="#93c5fd" opacity="0.85"/>
-              <path d="M60 210 C75 180 125 180 140 210 L150 240 L50 240 Z" fill="#0f172a" stroke="#ef4444" stroke-width="2"/>
-              <path d="M85 190 L100 215 L115 190 Z" fill="#ef4444" opacity="0.8"/>
-              <circle cx="100" cy="200" r="5" fill="#f87171" stroke="#fff" stroke-width="1.5"/>
-              <rect x="92" y="150" width="16" height="25" rx="4" fill="#fee2e2" />
-              <path d="M65 95 C65 65 135 65 135 95 C135 135 118 165 100 172 C82 165 65 135 65 95 Z" fill="#fff1f2" stroke="#fecdd3" stroke-width="1.5"/>
-              <path d="M65 105 C58 108 58 122 66 125 Z" fill="#fee2e2" stroke="#fecdd3" stroke-width="1"/>
-              <path d="M135 105 C142 108 142 122 134 125 Z" fill="#fee2e2" stroke="#fecdd3" stroke-width="1"/>
-              <ellipse class="eye-pupil" cx="82" cy="112" rx="9" ry="12" fill="#0284c7" />
-              <ellipse class="eye-pupil" cx="84" cy="110" rx="3.5" ry="5" fill="#ffffff" />
-              <path d="M72 100 Q83 95 93 102" stroke="#1e293b" stroke-width="2.5" stroke-linecap="round" fill="none"/>
-              <ellipse cx="76" cy="126" rx="4" ry="2" fill="#fda4af" opacity="0.6"/>
-              <ellipse class="eye-pupil" cx="118" cy="112" rx="9" ry="12" fill="#0284c7" />
-              <ellipse class="eye-pupil" cx="120" cy="110" rx="3.5" ry="5" fill="#ffffff" />
-              <path d="M107 102 Q117 95 128 100" stroke="#1e293b" stroke-width="2.5" stroke-linecap="round" fill="none"/>
-              <ellipse cx="124" cy="126" rx="4" ry="2" fill="#fda4af" opacity="0.6"/>
-              <circle cx="100" cy="132" r="1.2" fill="#f43f5e" />
-              <path class="mouth-line" d="M94 146 Q100 150 106 146" stroke="#e11d48" stroke-width="2.2" stroke-linecap="round" fill="none"/>
-              <path d="M63 90 C70 50 130 50 137 90 C130 80 115 85 100 88 C85 85 70 80 63 90 Z" fill="#bfdbfe" />
-              <path d="M70 85 C80 105 85 120 78 135 C74 115 72 100 70 85 Z" fill="#93c5fd" />
-              <path d="M130 85 C120 105 115 120 122 135 C126 115 128 100 130 85 Z" fill="#93c5fd" />
-              <path d="M93 85 C97 105 95 115 91 122 C96 112 99 100 97 85 Z" fill="#93c5fd" />
-              <polygon points="100,68 104,74 100,80 96,74" fill="#ef4444" stroke="#fecaca" stroke-width="1"/>
-              <circle cx="100" cy="74" r="1.5" fill="#ffffff"/>
-              <defs>
-                <radialGradient id="coreGlowEmb" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stop-color="#ef4444" stop-opacity="0.8"/>
-                  <stop offset="60%" stop-color="#38bdf8" stop-opacity="0.3"/>
-                  <stop offset="100%" stop-color="#0f172a" stop-opacity="0"/>
-                </radialGradient>
-              </defs>
-            </svg>
-            <div class="embedded-avatar-status" id="embeddedAvatarStatus">
-              "Standing by for your command, Master."
-            </div>
-          </div>
-
             <!-- Messages rendered dynamically -->
           </div>
 

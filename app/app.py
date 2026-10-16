@@ -712,45 +712,6 @@ You are Manas Ciel, Master's elegant Wisdom Core (Tensura).
 def index():
     return render_template("index.html", local_ip=get_local_ip(), default_model=DEFAULT_MODEL, version=APP_VERSION)
 
-_pet_process = None
-
-@app.route("/pet")
-def pet_view():
-    """Serves Ciel's transparent floating desktop pet interface."""
-    return render_template("desktop_pet.html")
-
-@app.route("/api/pet/status")
-def api_pet_status():
-    global _pet_process
-    is_running = _pet_process is not None and _pet_process.poll() is None
-    return jsonify({"status": "success", "running": is_running})
-
-@app.route("/api/pet/launch", methods=["POST"])
-def api_pet_launch():
-    global _pet_process
-    if _pet_process is not None and _pet_process.poll() is None:
-        return jsonify({"status": "already_running", "message": "Desktop pet is already active."})
-    try:
-        pet_script = os.path.join(APP_DIR, "ciel_desktop_pet.py")
-        _pet_process = subprocess.Popen([sys.executable, pet_script], cwd=APP_DIR)
-        return jsonify({"status": "launched", "pid": _pet_process.pid})
-    except Exception as e:
-        log.error(f"[Pet] Failed to launch desktop pet: {e}")
-        return jsonify({"status": "error", "message": str(e)}), 500
-
-@app.route("/api/pet/close", methods=["POST"])
-def api_pet_close():
-    global _pet_process
-    if _pet_process is not None and _pet_process.poll() is None:
-        try:
-            _pet_process.terminate()
-            _pet_process = None
-            return jsonify({"status": "closed"})
-        except Exception as e:
-            return jsonify({"status": "error", "message": str(e)})
-    return jsonify({"status": "not_running"})
-
-
 @app.route("/favicon.ico")
 def serve_favicon():
     return send_from_directory(app.static_folder, "favicon.ico", mimetype="image/vnd.microsoft.icon")
