@@ -3604,9 +3604,9 @@ def parse_and_execute_tool_call(response_text: str, user_text: str = ""):
                 try:
                     tool_fn = TOOLS[tool_name]["fn"]
                     result  = tool_fn(**args)
-                    yield result, True
+                    yield tool_name, args, result, True
                 except Exception as e:
-                    yield f"[ERROR] Tool execution failed: {e}", True
+                    yield tool_name, args, f"[ERROR] Tool execution failed: {e}", True
         return
 
     for json_str in json_strings:
@@ -3700,12 +3700,12 @@ def parse_and_execute_tool_call(response_text: str, user_text: str = ""):
             result  = tool_fn(**args)
             if isinstance(result, str) and len(result) > config.limits.max_output_length_chars:
                 result = result[:config.limits.max_output_length_chars] + f"\n... [Output truncated: exceeded {config.limits.max_output_length_chars} characters]"
-            yield result, True
+            yield tool_name, args, result, True
         except TypeError as e:
-            yield f"[ERROR] Wrong arguments for tool '{tool_name}': {e}", True
+            yield tool_name, args, f"[ERROR] Wrong arguments for tool '{tool_name}': {e}", True
         except Exception as e:
             log_security.error(f"Tool '{tool_name}' execution error: {e}")
-            yield f"[ERROR] Tool execution failed: {e}", True
+            yield tool_name, args, f"[ERROR] Tool execution failed: {e}", True
 
 
 

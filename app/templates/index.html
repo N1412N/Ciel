@@ -311,6 +311,12 @@
               <option value="ciel-auto">Auto Router (Smart Dispatch)</option>
             </select>
           </div>
+          <!-- Brain Core Provider Pill -->
+          <button class="brain-pill-container" id="btn-brain-settings" type="button" title="Brain Core Settings (Groq 300+ t/s, Gemini, OpenAI, Ollama)">
+            <i class="fas fa-bolt" style="color: #67e8f9; font-size: 11px;"></i>
+            <span id="topbar-brain-label">Groq 70B</span>
+            <i class="fas fa-cog" style="font-size: 10px; color: #94a3b8; margin-left: 3px;"></i>
+          </button>
         </div>
 
         <!-- Telemetry Gauges -->
@@ -423,6 +429,21 @@
             <div class="starter-pill" data-prompt="Explain how Ciel's autonomous agent tools and background execution work">
               <i class="fas fa-bolt" style="color: #f6c453;"></i> Agent Workflow
             </div>
+          </div>
+
+          
+          <!-- Autonomous Action HUD (Real-time Tool Pipeline Feedback) -->
+          <div class="autonomous-action-hud" id="autonomous-action-hud" style="display: none;">
+            <div class="hud-pulse-ring"></div>
+            <div class="hud-icon-wrap" id="hud-icon-wrap"><i class="fas fa-bolt"></i></div>
+            <div class="hud-body">
+              <div class="hud-header">
+                <span class="hud-status" id="hud-status-label">EXECUTING TOOL</span>
+                <span class="hud-tool-tag" id="hud-tool-tag">run_command</span>
+              </div>
+              <div class="hud-detail" id="hud-detail-text">Executing command on Windows workstation...</div>
+            </div>
+            <button class="hud-dismiss-btn" id="btn-dismiss-hud" type="button" title="Dismiss HUD"><i class="fas fa-times"></i></button>
           </div>
 
           <!-- Composer Box with Border Beam & Voice Glow (Libraries.dev) -->
@@ -1293,6 +1314,134 @@
       <!-- Memory List -->
       <div class="memory-list-scroll" id="memory-list-scroll" style="max-height: 340px; overflow-y: auto; margin-top: 10px; display: flex; flex-direction: column; gap: 8px;">
         <!-- Populated dynamically -->
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ==========================================
+       BRAIN & NEURAL INTELLIGENCE CORE MODAL
+       ========================================== -->
+  <div class="modal-overlay" id="brain-modal">
+    <div class="modal-card brain-modal-card">
+      <div class="modal-header">
+        <div class="modal-title">
+          <i class="fas fa-bolt" style="color: #67e8f9;"></i>
+          <span>Neural Intelligence Core & Providers</span>
+        </div>
+        <button class="modal-close-btn" id="btn-close-brain-modal"><i class="fas fa-times"></i></button>
+      </div>
+      <p class="modal-subtitle">
+        Switch between Ultra-Fast Cloud Reasoning (Groq 300+ t/s, Gemini, OpenAI) and Local Offline Ollama.
+      </p>
+
+      <!-- Provider Tabs -->
+      <div class="brain-tabs">
+        <button class="brain-tab active" data-tab="groq" type="button">
+          <i class="fas fa-bolt" style="color: #67e8f9;"></i> Groq Cloud (300+ t/s)
+        </button>
+        <button class="brain-tab" data-tab="gemini" type="button">
+          <i class="fas fa-brain" style="color: #a855f7;"></i> Google Gemini
+        </button>
+        <button class="brain-tab" data-tab="openai" type="button">
+          <i class="fas fa-globe" style="color: #38bdf8;"></i> OpenAI / OpenRouter
+        </button>
+        <button class="brain-tab" data-tab="ollama" type="button">
+          <i class="fas fa-microchip" style="color: #34d399;"></i> Local Ollama
+        </button>
+      </div>
+
+      <!-- Tab Content: Groq -->
+      <div class="brain-tab-panel active" id="tab-panel-groq">
+        <div class="brain-field">
+          <label>Groq API Key (Free, 300+ tokens/sec, 0 MB RAM)</label>
+          <div class="input-with-action">
+            <input type="password" id="brain-groq-key" class="styled-input" placeholder="gsk_..." autocomplete="off">
+            <button class="btn-input-action" id="btn-toggle-groq-key" type="button"><i class="fas fa-eye"></i></button>
+          </div>
+          <span class="field-hint">Get free key at <a href="https://console.groq.com/keys" target="_blank" style="color: #67e8f9;">console.groq.com</a>. Delivers 300 t/s with 0% CPU/RAM load.</span>
+        </div>
+        <div class="brain-field">
+          <label>Groq Model</label>
+          <select id="brain-groq-model" class="styled-select">
+            <option value="llama-3.3-70b-versatile">Llama 3.3 70B Versatile (Recommended · 300 t/s)</option>
+            <option value="qwen-2.5-32b">Qwen 2.5 32B Coder / Reasoning</option>
+            <option value="llama-3.1-8b-instant">Llama 3.1 8B Instant (Ultra-Speed · 600 t/s)</option>
+            <option value="deepseek-r1-distill-llama-70b">DeepSeek R1 Distill 70B</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Tab Content: Gemini -->
+      <div class="brain-tab-panel" id="tab-panel-gemini">
+        <div class="brain-field">
+          <label>Google Gemini API Key</label>
+          <div class="input-with-action">
+            <input type="password" id="brain-gemini-key" class="styled-input" placeholder="AIza..." autocomplete="off">
+            <button class="btn-input-action" id="btn-toggle-gemini-key" type="button"><i class="fas fa-eye"></i></button>
+          </div>
+          <span class="field-hint">Google AI Studio key with huge context window and high speed.</span>
+        </div>
+        <div class="brain-field">
+          <label>Gemini Model</label>
+          <select id="brain-gemini-model" class="styled-select">
+            <option value="gemini-2.0-flash">Gemini 2.0 Flash (Fastest)</option>
+            <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
+            <option value="gemini-1.5-pro">Gemini 1.5 Pro</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Tab Content: OpenAI / OpenRouter -->
+      <div class="brain-tab-panel" id="tab-panel-openai">
+        <div class="brain-field">
+          <label>Base URL</label>
+          <input type="text" id="brain-openai-base" class="styled-input" placeholder="https://api.openai.com/v1">
+        </div>
+        <div class="brain-field">
+          <label>API Key</label>
+          <input type="password" id="brain-openai-key" class="styled-input" placeholder="sk-..." autocomplete="off">
+        </div>
+        <div class="brain-field">
+          <label>Model Name</label>
+          <input type="text" id="brain-openai-model" class="styled-input" placeholder="gpt-4o-mini or deepseek/deepseek-chat">
+        </div>
+      </div>
+
+      <!-- Tab Content: Ollama -->
+      <div class="brain-tab-panel" id="tab-panel-ollama">
+        <div class="brain-field">
+          <label>Local Ollama Model</label>
+          <select id="brain-ollama-model" class="styled-select">
+            <option value="qwen2.5-coder:7b">qwen2.5-coder:7b (Best Local Autonomous Agent)</option>
+            <option value="qwen2.5-coder:1.5b">qwen2.5-coder:1.5b (Fast Local Chat)</option>
+            <option value="hermes3:8b">hermes3:8b</option>
+            <option value="llama3.2:latest">llama3.2:latest (3B Fast)</option>
+            <option value="qwen3:latest">qwen3:latest</option>
+          </select>
+          <span class="field-hint">100% offline, local on CPU/GPU. Used automatically as fallback if internet drops.</span>
+        </div>
+      </div>
+
+      <!-- Active Provider Radio & Auto Fallback -->
+      <div class="brain-options-row">
+        <label class="checkbox-label">
+          <input type="checkbox" id="brain-fallback-ollama" checked>
+          <span>Auto-fallback to Local Ollama if cloud API drops</span>
+        </label>
+      </div>
+
+      <!-- Status & Latency Badge -->
+      <div class="brain-test-result" id="brain-test-result" style="display: none;"></div>
+
+      <!-- Footer Buttons -->
+      <div class="modal-footer-actions">
+        <button class="btn-subtle" id="btn-test-brain" type="button">
+          <i class="fas fa-network-wired"></i> Test Connection
+        </button>
+        <button class="btn-glow-primary" id="btn-save-brain" type="button">
+          <i class="fas fa-check"></i> Save & Activate
+        </button>
       </div>
     </div>
   </div>

@@ -550,13 +550,20 @@ def get_whisper_model():
     global _whisper_model
     with _whisper_lock:
         if _whisper_model is None:
-            log.info("[Whisper] Loading local INT8 model (small.en)...")
+            wh_model_name = getattr(config.voice, "whisper_model", "base.en") or "base.en"
+            log.info(f"[Whisper] Loading local INT8 model ({wh_model_name})...")
             from faster_whisper import WhisperModel
-            _whisper_model = WhisperModel("small.en", device="cpu", compute_type="int8")
-            # Pre-warm compute graph with dummy array
-            dummy = np.zeros(16000, dtype=np.float32)
-            _whisper_model.transcribe(dummy, language="en")
-            log.info("[Whisper] Local high-precision small.en model initialized & pre-warmed.")
+            try:
+                _whisper_model = WhisperModel(wh_model_name, device="cpu", compute_type="int8")
+            except Exception as e:
+                log.warning(f"[Whisper] Failed to load {wh_model_name}: {e}. Falling back to tiny.en")
+                _whisper_model = WhisperModel("tiny.en", device="cpu", compute_type="int8")
+            try:
+                dummy = np.zeros(16000, dtype=np.float32)
+                _whisper_model.transcribe(dummy, language="en")
+            except Exception:
+                pass
+            log.info(f"[Whisper] Local high-speed model ({wh_model_name}) initialized & ready.")
         return _whisper_model
 
 def _native_wake_loop():
@@ -813,6 +820,36 @@ def api_health():
         "ram_free_gb": round(mem.available / (1024 ** 3), 1),
         "timestamp": datetime.now().isoformat(),
     })
+
+
+# ── Neural Core & Brain Intelligence Provider Endpoints ─────────────────────
+@app.route("/api/brain/config", methods=["GET", "POST"])
+def api_brain_config():
+    if request.method == "POST":
+        payload = _json_object()
+        updated = model_router.brain_manager.update_config(payload)
+        return jsonify({"status": "success", "config": updated})
+    cfg = model_router.brain_manager.get_config(mask_keys=True)
+    return jsonify({"status": "success", "config": cfg})
+
+@app.route("/api/brain/test", methods=["POST"])
+def api_brain_test():
+    payload = _json_object()
+    provider = payload.get("provider", "groq")
+    api_key = payload.get("api_key", "")
+    # If masked key was sent, fetch existing raw key
+    if not api_key or "••••" in api_key:
+        raw_cfg = model_router.brain_manager.get_raw_config()
+        if provider == "groq":
+            api_key = raw_cfg.get("groq_api_key", "")
+        elif provider == "gemini":
+            api_key = raw_cfg.get("gemini_api_key", "")
+        elif provider == "openai":
+            api_key = raw_cfg.get("openai_api_key", "")
+    model = payload.get("model")
+    base_url = payload.get("base_url")
+    result = model_router.test_provider(provider, api_key, model=model, base_url=base_url)
+    return jsonify(result)
 
 @app.route("/api/models")
 def api_models():
@@ -1447,75 +1484,149 @@ def api_chat():
 
     final_msgs = [{"role": "system", "content": sys_content}] + compacted
 
+    # Determine active provider and model
+    cfg_prov, cfg_model, cfg_key, cfg_base = model_router.brain_manager.get_effective_provider()
+    if model_req and model_req not in ("ciel-auto", "auto", "", None) and ":" in model_req:
+        # Explicit local model requested (e.g. qwen2.5-coder:7b)
+        provider = "ollama"
+        model = model_req
+        routed_label = f"Local ({model_req})"
+    elif cfg_prov in ("groq", "gemini", "openai"):
+        provider = cfg_prov
+        model = cfg_model
+        lbl_map = {"groq": "⚡ Groq 70B (300+ t/s)", "gemini": "🧠 Gemini Flash", "openai": f"🌐 {cfg_prov.upper()}"}
+        routed_label = lbl_map.get(provider, f"{provider.upper()} ({model})")
+    else:
+        provider = "ollama"
+        model, routed_label = route_model_for_task(user_last, active_code)
+
     def generate():
         _active_abort_event.clear()
-        payload = {
-            "model": model,
-            "messages": final_msgs,
-            "stream": True,
-            "keep_alive": "5m",  # Automatically frees model RAM after 5 minutes of inactivity
-        }
         full_response = ""
 
-        def _stream_ollama(target_payload, allow_heal=True):
+        def _stream_engine(target_msgs, target_model, target_provider, allow_heal=True):
             global _active_chat_stream
             nonlocal full_response
             r = None
             try:
-                r = requests.post(f"{OLLAMA_API_URL}/api/chat", json=target_payload, stream=True, timeout=300)
-                if r.status_code != 200:
-                    err_msg = f"[Notice] Ollama engine error (HTTP {r.status_code})"
-                    try:
-                        err_data = r.json()
-                        if "error" in err_data:
-                            err_msg += f": {err_data['error']}"
-                    except Exception:
-                        pass
-                    log.error(f"[Chat] {err_msg}")
-                    yield f"data: {json.dumps({'content': err_msg, 'done': True})}\n\n"
-                    return
-
-                with _active_chat_lock:
-                    _active_chat_stream = r
-
-                for line in r.iter_lines():
-                    if _active_abort_event.is_set():
-                        log.info("[Chat] Active generation terminated by abort event.")
-                        break
-                    if not line:
-                        continue
-                    try:
-                        chunk    = json.loads(line.decode("utf-8"))
-                        if "error" in chunk:
-                            err_msg = f"[Notice] Engine error: {chunk['error']}"
-                            log.error(f"[Chat] {err_msg}")
-                            yield f"data: {json.dumps({'content': err_msg, 'done': True})}\n\n"
+                if target_provider in ("groq", "gemini", "openai"):
+                    c_prov, c_model, c_key, c_base = model_router.brain_manager.get_effective_provider()
+                    url = f"{c_base}/chat/completions"
+                    headers = {
+                        "Authorization": f"Bearer {c_key}",
+                        "Content-Type": "application/json"
+                    }
+                    openai_msgs = []
+                    for m in target_msgs:
+                        openai_msgs.append({"role": m.get("role", "user"), "content": m.get("content", "")})
+                    cloud_payload = {
+                        "model": target_model,
+                        "messages": openai_msgs,
+                        "stream": True,
+                        "temperature": 0.35,
+                        "max_tokens": 4096
+                    }
+                    r = requests.post(url, headers=headers, json=cloud_payload, stream=True, timeout=120)
+                    if r.status_code != 200:
+                        err_text = r.text[:200]
+                        log.error(f"[Chat] {target_provider.upper()} HTTP {r.status_code}: {err_text}")
+                        if allow_heal and model_router.brain_manager.get_raw_config().get("fallback_to_ollama", True):
+                            err_notice = f"\n\n[Notice: Cloud API HTTP {r.status_code}. Engaging local Ollama core...]\n\n"
+                            yield f"data: {json.dumps({'content': err_notice, 'thinking': '', 'done': False})}\n\n"
+                            local_mod = model_router.brain_manager.get_raw_config().get("ollama_model", config.ollama.default_model)
+                            yield from _stream_engine(target_msgs, local_mod, "ollama", allow_heal=False)
                             return
-                        content  = chunk.get("message", {}).get("content", "")
-                        thinking = chunk.get("message", {}).get("thinking", "")
-                        done     = chunk.get("done", False)
-                        if content:
-                            full_response += content
-                        if is_ndjson:
-                            yield json.dumps({"message": {"role": "assistant", "content": content}, "done": done}) + "\n"
-                        else:
-                            yield f"data: {json.dumps({'content': content, 'thinking': thinking, 'done': done})}\n\n"
-                    except json.JSONDecodeError:
-                        continue
+                        yield f"data: {json.dumps({'content': f'[Error: {target_provider.upper()} HTTP {r.status_code}]', 'done': True})}\n\n"
+                        return
+
+                    with _active_chat_lock:
+                        _active_chat_stream = r
+
+                    for line in r.iter_lines():
+                        if _active_abort_event.is_set():
+                            break
+                        if not line:
+                            continue
+                        line_str = line.decode("utf-8") if isinstance(line, bytes) else str(line)
+                        if not line_str.startswith("data: "):
+                            continue
+                        data_part = line_str[6:].strip()
+                        if data_part == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(data_part)
+                            choices = chunk.get("choices", [])
+                            if not choices:
+                                continue
+                            delta = choices[0].get("delta", {})
+                            content = delta.get("content", "")
+                            thinking = delta.get("reasoning", "") or delta.get("reasoning_content", "")
+                            if content:
+                                full_response += content
+                            yield f"data: {json.dumps({'content': content, 'thinking': thinking, 'done': False})}\n\n"
+                        except json.JSONDecodeError:
+                            continue
+
+                else:
+                    # Local Ollama engine
+                    ollama_payload = {
+                        "model": target_model,
+                        "messages": target_msgs,
+                        "stream": True,
+                        "keep_alive": "5m"
+                    }
+                    r = requests.post(f"{OLLAMA_API_URL}/api/chat", json=ollama_payload, stream=True, timeout=300)
+                    if r.status_code != 200:
+                        err_msg = f"[Notice] Ollama engine error (HTTP {r.status_code})"
+                        try:
+                            err_data = r.json()
+                            if "error" in err_data:
+                                err_msg += f": {err_data['error']}"
+                        except Exception:
+                            pass
+                        log.error(f"[Chat] {err_msg}")
+                        yield f"data: {json.dumps({'content': err_msg, 'done': True})}\n\n"
+                        return
+
+                    with _active_chat_lock:
+                        _active_chat_stream = r
+
+                    for line in r.iter_lines():
+                        if _active_abort_event.is_set():
+                            break
+                        if not line:
+                            continue
+                        try:
+                            chunk = json.loads(line.decode("utf-8"))
+                            if "error" in chunk:
+                                err_msg = f"[Notice] Engine error: {chunk['error']}"
+                                log.error(f"[Chat] {err_msg}")
+                                yield f"data: {json.dumps({'content': err_msg, 'done': True})}\n\n"
+                                return
+                            content = chunk.get("message", {}).get("content", "")
+                            thinking = chunk.get("message", {}).get("thinking", "")
+                            done = chunk.get("done", False)
+                            if content:
+                                full_response += content
+                            if is_ndjson:
+                                yield json.dumps({"message": {"role": "assistant", "content": content}, "done": done}) + "\n"
+                            else:
+                                yield f"data: {json.dumps({'content': content, 'thinking': thinking, 'done': done})}\n\n"
+                        except json.JSONDecodeError:
+                            continue
             except requests.exceptions.ConnectionError:
-                if allow_heal:
+                if target_provider == "ollama" and allow_heal:
                     ollama_exe = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe")
                     if os.path.exists(ollama_exe):
                         yield f"data: {json.dumps({'content': '[Notice] Neural engine was offline. Awakening local core...', 'thinking': '', 'done': False})}\n\n"
                         subprocess.Popen([ollama_exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
                         time.sleep(2.5)
-                        yield from _stream_ollama(target_payload, allow_heal=False)
+                        yield from _stream_engine(target_msgs, target_model, target_provider, allow_heal=False)
                         return
-                err = "[Notice] Ollama is not reachable. Please start Ollama, Master."
+                err = f"[Notice] {target_provider.capitalize()} is not reachable. Please check connection, Master."
                 yield f"data: {json.dumps({'content': err, 'done': True})}\n\n"
             except Exception as e:
                 if "closed" in str(e).lower() or isinstance(e, requests.exceptions.RequestException):
-                    log.info("[Chat] Active generation terminated by abort signal.")
                     return
                 err = f"[Notice] Transmission error: {e}"
                 log.error(f"[Chat] {err}")
@@ -1525,49 +1636,50 @@ def api_chat():
                     if _active_chat_stream is r:
                         _active_chat_stream = None
                 if r:
-                    try:
-                        r.close()
-                    except Exception:
-                        pass
+                    try: r.close()
+                    except Exception: pass
 
         if routed_label:
             yield f"data: {json.dumps({'content': '', 'thinking': '', 'done': False, 'routed_model': routed_label})}\n\n"
 
         # 1. Primary Model Generation
-        yield from _stream_ollama(payload, allow_heal=True)
+        yield from _stream_engine(final_msgs, model, provider, allow_heal=True)
 
         # 2. Multi-Turn Autonomous Tool Execution & Synthesis
         if agent_mode and full_response.strip():
             tool_outputs = []
-            for tool_result, was_called in parse_and_execute_tool_call(full_response, user_last):
+            for item in parse_and_execute_tool_call(full_response, user_last):
+                if len(item) == 4:
+                    tool_name, tool_args, tool_result, was_called = item
+                else:
+                    tool_result, was_called = item
+                    tool_name = "tool"
+                    tool_args = {}
                 if was_called and tool_result:
-                    yield f"data: {json.dumps({'content': '', 'done': False, 'tool_result': tool_result})}\n\n"
-                    tool_outputs.append(tool_result)
+                    yield f"data: {json.dumps({'content': '', 'done': False, 'tool_name': tool_name, 'tool_args': tool_args, 'tool_result': tool_result})}\n\n"
+                    tool_outputs.append(f"[{tool_name}]: {tool_result}")
 
             if tool_outputs:
                 combined = "\n\n---\n\n".join(tool_outputs)
                 if len(combined) > 6000:
                     combined = combined[:6000] + "\n...[truncated for length]"
 
-                synthesis_payload = {
-                    "model": model,
-                    "messages": final_msgs + [
-                        {"role": "assistant", "content": full_response},
-                        {
-                            "role": "user",
-                            "content": (
-                                f"[Report: Subsystem Tool Execution Result]\n{combined}\n\n"
-                                "[Directive]: Analyze and synthesize the tool output above. Provide a cohesive, clear response to Master "
-                                "in your calm, intelligent Tensura Manas Ciel persona. Address Master directly."
-                            ),
-                        },
-                    ],
-                    "stream": True,
-                    "keep_alive": "5m",
-                }
+                synthesis_msgs = final_msgs + [
+                    {"role": "assistant", "content": full_response},
+                    {
+                        "role": "user",
+                        "content": (
+                            f"[Report: Subsystem Tool Execution Result]\n{combined}\n\n"
+                            "[Directive]: Synthesize the executed tool output above. State what was accomplished "
+                            "in your calm, intelligent Tensura Manas Ciel persona. Address Master directly."
+                        ),
+                    },
+                ]
                 sep_event = json.dumps({'content': '\n\n', 'thinking': '', 'done': False})
                 yield f"data: {sep_event}\n\n"
-                yield from _stream_ollama(synthesis_payload, allow_heal=False)
+                yield from _stream_engine(synthesis_msgs, model, provider, allow_heal=False)
+
+        yield f"data: {json.dumps({'content': '', 'done': True})}\n\n"
 
         # 3. Auto-extract and persist facts to long-term memory in background
         if full_response.strip() and user_last:

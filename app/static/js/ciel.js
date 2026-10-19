@@ -1,3 +1,229 @@
+
+  // ==========================================
+  // AUTONOMOUS ACTION HUD
+  // ==========================================
+  let actionHudTimer = null;
+
+  function showActionHUD(toolName, detail) {
+    const hud = $('autonomous-action-hud');
+    if (!hud) return;
+    const tag = $('hud-tool-tag');
+    const text = $('hud-detail-text');
+    const label = $('hud-status-label');
+    if (tag) tag.textContent = toolName || 'run_command';
+    if (text) {
+      const clean = typeof detail === 'string' ? detail : JSON.stringify(detail);
+      text.textContent = clean ? clean.slice(0, 120) : 'Executing tool on workstation...';
+    }
+    if (label) label.textContent = 'EXECUTING TOOL';
+    hud.style.display = 'flex';
+
+    if (actionHudTimer) clearTimeout(actionHudTimer);
+    actionHudTimer = setTimeout(() => {
+      hideActionHUD();
+    }, 6000);
+  }
+
+  function hideActionHUD() {
+    const hud = $('autonomous-action-hud');
+    if (hud) hud.style.display = 'none';
+    if (actionHudTimer) { clearTimeout(actionHudTimer); actionHudTimer = null; }
+  }
+
+  // ==========================================
+  // BRAIN & NEURAL CORE SETTINGS CONTROLLER
+  // ==========================================
+  let activeBrainTab = 'groq';
+
+  async function loadBrainConfig() {
+    try {
+      const res = await fetch('/api/brain/config');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.status === 'success' && data.config) {
+        const cfg = data.config;
+        const topLabel = $('topbar-brain-label');
+        if (topLabel) {
+          const prov = cfg.active_provider || 'auto';
+          if (prov === 'groq' || (prov === 'auto' && cfg.has_groq)) {
+            topLabel.textContent = 'Groq 70B (300 t/s)';
+          } else if (prov === 'gemini' || (prov === 'auto' && cfg.has_gemini)) {
+            topLabel.textContent = 'Gemini Flash';
+          } else if (prov === 'openai' || (prov === 'auto' && cfg.has_openai)) {
+            topLabel.textContent = 'OpenAI Core';
+          } else {
+            topLabel.textContent = 'Local Ollama';
+          }
+        }
+
+        // Populate modal inputs
+        if ($('brain-groq-key') && cfg.groq_api_key) $('brain-groq-key').value = cfg.groq_api_key;
+        if ($('brain-groq-model') && cfg.groq_model) $('brain-groq-model').value = cfg.groq_model;
+        if ($('brain-gemini-key') && cfg.gemini_api_key) $('brain-gemini-key').value = cfg.gemini_api_key;
+        if ($('brain-gemini-model') && cfg.gemini_model) $('brain-gemini-model').value = cfg.gemini_model;
+        if ($('brain-openai-base') && cfg.openai_base_url) $('brain-openai-base').value = cfg.openai_base_url;
+        if ($('brain-openai-key') && cfg.openai_api_key) $('brain-openai-key').value = cfg.openai_api_key;
+        if ($('brain-openai-model') && cfg.openai_model) $('brain-openai-model').value = cfg.openai_model;
+        if ($('brain-ollama-model') && cfg.ollama_model) $('brain-ollama-model').value = cfg.ollama_model;
+        if ($('brain-fallback-ollama')) $('brain-fallback-ollama').checked = (cfg.fallback_to_ollama !== false);
+
+        // Select initial tab
+        if (cfg.active_provider && cfg.active_provider !== 'auto') {
+          switchBrainTab(cfg.active_provider);
+        } else if (cfg.has_groq) {
+          switchBrainTab('groq');
+        } else {
+          switchBrainTab('groq');
+        }
+      }
+    } catch (e) {
+      console.warn('[BrainSettings] Error loading config:', e);
+    }
+  }
+
+  function switchBrainTab(tabName) {
+    activeBrainTab = tabName;
+    document.querySelectorAll('.brain-tab').forEach(b => {
+      b.classList.toggle('active', b.dataset.tab === tabName);
+    });
+    document.querySelectorAll('.brain-tab-panel').forEach(p => {
+      p.classList.toggle('active', p.id === 'tab-panel-' + tabName);
+    });
+  }
+
+  async function saveBrainConfig() {
+    const payload = {
+      active_provider: activeBrainTab,
+      groq_api_key: ($('brain-groq-key') ? $('brain-groq-key').value : '').trim(),
+      groq_model: $('brain-groq-model') ? $('brain-groq-model').value : 'llama-3.3-70b-versatile',
+      gemini_api_key: ($('brain-gemini-key') ? $('brain-gemini-key').value : '').trim(),
+      gemini_model: $('brain-gemini-model') ? $('brain-gemini-model').value : 'gemini-2.0-flash',
+      openai_base_url: ($('brain-openai-base') ? $('brain-openai-base').value : 'https://api.openai.com/v1').trim(),
+      openai_api_key: ($('brain-openai-key') ? $('brain-openai-key').value : '').trim(),
+      openai_model: ($('brain-openai-model') ? $('brain-openai-model').value : 'gpt-4o-mini').trim(),
+      ollama_model: $('brain-ollama-model') ? $('brain-ollama-model').value : 'qwen2.5-coder:7b',
+      fallback_to_ollama: $('brain-fallback-ollama') ? $('brain-fallback-ollama').checked : true
+    };
+
+    try {
+      const res = await fetch('/api/brain/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (data.status === 'success') {
+        showToast('Neural Brain Core updated & activated!', 'success');
+        const modal = $('brain-modal');
+        if (modal) modal.classList.remove('active');
+        loadBrainConfig();
+      } else {
+        showToast('Failed to save settings: ' + (data.message || 'Error'), 'error');
+      }
+    } catch (e) {
+      showToast('Save error: ' + e.message, 'error');
+    }
+  }
+
+  async function testBrainConnection() {
+    const resultBox = $('brain-test-result');
+    if (!resultBox) return;
+    resultBox.style.display = 'block';
+    resultBox.className = 'brain-test-result';
+    resultBox.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Testing neural connection...';
+
+    let apiKey = '';
+    let model = '';
+    let baseUrl = '';
+
+    if (activeBrainTab === 'groq') {
+      apiKey = ($('brain-groq-key') ? $('brain-groq-key').value : '').trim();
+      model = $('brain-groq-model') ? $('brain-groq-model').value : 'llama-3.3-70b-versatile';
+    } else if (activeBrainTab === 'gemini') {
+      apiKey = ($('brain-gemini-key') ? $('brain-gemini-key').value : '').trim();
+      model = $('brain-gemini-model') ? $('brain-gemini-model').value : 'gemini-2.0-flash';
+    } else if (activeBrainTab === 'openai') {
+      apiKey = ($('brain-openai-key') ? $('brain-openai-key').value : '').trim();
+      model = ($('brain-openai-model') ? $('brain-openai-model').value : '').trim();
+      baseUrl = ($('brain-openai-base') ? $('brain-openai-base').value : '').trim();
+    }
+
+    try {
+      const res = await fetch('/api/brain/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: activeBrainTab,
+          api_key: apiKey,
+          model: model,
+          base_url: baseUrl
+        })
+      });
+      const data = await res.json();
+      if (data.status === 'ok') {
+        resultBox.className = 'brain-test-result ok';
+        resultBox.innerHTML = `<i class="fas fa-check-circle"></i> <strong>Online</strong> (${data.latency_ms || 120}ms): ${escapeHtml(data.message || 'Connected successfully')}`;
+      } else {
+        resultBox.className = 'brain-test-result error';
+        resultBox.innerHTML = `<i class="fas fa-times-circle"></i> <strong>Failed</strong>: ${escapeHtml(data.message || 'Connection failed')}`;
+      }
+    } catch (e) {
+      resultBox.className = 'brain-test-result error';
+      resultBox.innerHTML = `<i class="fas fa-times-circle"></i> <strong>Error</strong>: ${escapeHtml(e.message)}`;
+    }
+  }
+
+  function initBrainSettingsUI() {
+    const btnOpen = $('btn-brain-settings');
+    const modal = $('brain-modal');
+    const btnClose = $('btn-close-brain-modal');
+    const btnSave = $('btn-save-brain');
+    const btnTest = $('btn-test-brain');
+    const btnDismissHud = $('btn-dismiss-hud');
+
+    if (btnOpen && modal) {
+      btnOpen.addEventListener('click', () => {
+        modal.classList.add('active');
+        const resBox = $('brain-test-result');
+        if (resBox) resBox.style.display = 'none';
+      });
+    }
+
+    if (btnClose && modal) {
+      btnClose.addEventListener('click', () => {
+        modal.classList.remove('active');
+      });
+    }
+
+    document.querySelectorAll('.brain-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        switchBrainTab(btn.dataset.tab);
+      });
+    });
+
+    if (btnSave) btnSave.addEventListener('click', saveBrainConfig);
+    if (btnTest) btnTest.addEventListener('click', testBrainConnection);
+    if (btnDismissHud) btnDismissHud.addEventListener('click', hideActionHUD);
+
+    // Toggle password visibility
+    const toggleGroq = $('btn-toggle-groq-key');
+    if (toggleGroq) {
+      toggleGroq.addEventListener('click', () => {
+        const inp = $('brain-groq-key');
+        if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
+      });
+    }
+    const toggleGemini = $('btn-toggle-gemini-key');
+    if (toggleGemini) {
+      toggleGemini.addEventListener('click', () => {
+        const inp = $('brain-gemini-key');
+        if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
+      });
+    }
+
+    loadBrainConfig();
+  }
+
 /* ==========================================================================
    CIEL INFINITE STUDIO — CLIENT APPLICATION LOGIC
    Seamless management of Chat, Agent Tools, IDE, Primitive Art, Tasks,
@@ -1045,17 +1271,21 @@
             // Handle tool execution result
             if (data.tool_result) {
               setCoreState('solving');
-              cielMsg.toolCalls.push({ name: 'Subsystem Tool', args: '', result: data.tool_result });
+              const tName = data.tool_name || 'Subsystem Tool';
+              const tArgs = data.tool_args ? (typeof data.tool_args === 'string' ? data.tool_args : JSON.stringify(data.tool_args)) : '';
+              cielMsg.toolCalls.push({ name: tName, args: tArgs, result: data.tool_result });
               toolContainer.innerHTML += `
                 <div class="tool-call-card has-border-beam beam-active">
                   <div class="border-beam-glow"></div>
                   <div class="tool-call-header">
-                    <span><i class="fas fa-terminal"></i> Subsystem Tool</span>
+                    <span><i class="fas fa-terminal"></i> ${escapeHtml(tName)}</span>
                     <span class="badge-success">Executed</span>
                   </div>
-                  <div class="tool-call-result">â†’ ${escapeHtml(String(data.tool_result))}</div>
+                  ${tArgs ? `<div class="tool-call-args" style="font-size: 11px; color: #94a3b8; font-family: monospace; margin: 4px 0;">${escapeHtml(tArgs)}</div>` : ''}
+                  <div class="tool-call-result">→ ${escapeHtml(String(data.tool_result))}</div>
                 </div>
               `;
+              showActionHUD(tName, data.tool_result);
             }
 
             // Handle routed model announcement
@@ -1222,13 +1452,21 @@
         try { state.currentAudio.pause(); } catch(e) {}
         state.currentAudio = null;
       }
-      const cleanText = text
-        .replace(/```[\s\S]*?```/g, ' [code block] ')
+      let cleanText = text
+        .replace(/```tool[\s\S]*?```/gi, '')
+        .replace(/\{[\s\S]*?"tool"[\s\S]*?\}/gi, '')
+        .replace(/\[Report:[^\]]*\]/gi, '')
+        .replace(/```[\s\S]*?```/g, '')
         .replace(/[#*`_~><]/g, '')
         .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
         .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 350);
+        .trim();
+      // If brief or long, take first 1-2 clean sentences
+      if (force && cleanText.length > 120) {
+        const sentences = cleanText.split(/(?<=[.!?])\s+/);
+        cleanText = sentences.slice(0, 2).join(' ');
+      }
+      cleanText = cleanText.slice(0, 250);
       if (!cleanText) return;
       const res = await fetch('/api/tts', {
         method: 'POST',
@@ -1419,6 +1657,73 @@
       // Resume wake word detection if it was enabled
       fetch('/api/voice/resume_wake', { method: 'POST' }).catch(() => {});
       return;
+    }
+
+    // Instant Client-Side Web Speech API (Zero CPU, Zero Lag)
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRec) {
+      try {
+        const recognition = new SpeechRec();
+        recognition.continuous = false;
+        recognition.interimResults = true;
+        recognition.lang = 'en-US';
+
+        recognition.onstart = () => {
+          state.isListening = true;
+          setCoreState('listening');
+          const micBtn = $('btn-mic');
+          if (micBtn) micBtn.classList.add('recording');
+          const compMicBtn = $('btn-composer-mic');
+          if (compMicBtn) compMicBtn.classList.add('recording');
+          showToast('Listening (Web Speech)... Speak now', 'info');
+        };
+
+        recognition.onresult = (event) => {
+          let interim = '';
+          for (let i = event.resultIndex; i < event.results.length; ++i) {
+            const transcript = event.results[i][0].transcript;
+            if (event.results[i].isFinal) {
+              const spoken = transcript.trim();
+              if (spoken) {
+                $('chat-input').value = spoken;
+                showToast(`Heard: "${spoken}"`, 'success');
+                speakText('Executing now, Master.', true);
+                sendChatMessage();
+              }
+              return;
+            } else {
+              interim += transcript;
+            }
+          }
+          if (interim && $('chat-input')) {
+            $('chat-input').value = interim;
+          }
+        };
+
+        recognition.onerror = (e) => {
+          console.warn('[Voice] Web Speech API note:', e.error);
+          state.isListening = false;
+          setCoreState('breathing');
+          const micBtn = $('btn-mic');
+          if (micBtn) micBtn.classList.remove('recording');
+          const compMicBtn = $('btn-composer-mic');
+          if (compMicBtn) compMicBtn.classList.remove('recording');
+        };
+
+        recognition.onend = () => {
+          state.isListening = false;
+          setCoreState('breathing');
+          const micBtn = $('btn-mic');
+          if (micBtn) micBtn.classList.remove('recording');
+          const compMicBtn = $('btn-composer-mic');
+          if (compMicBtn) compMicBtn.classList.remove('recording');
+        };
+
+        recognition.start();
+        return;
+      } catch (e) {
+        console.warn('[Voice] Web Speech failed to start, using backend fallback:', e);
+      }
     }
 
     state.isListening = true;
