@@ -2874,49 +2874,6 @@
     if (!$('chat-feed').children.length) {
       createNewChat();
     }
-    initLive2DCompanion();
-  }
-
-  
-  // ============================================================
-  // LIVE2D ANIME COMPANION DOCK CONTROLLER
-  // ============================================================
-  function initLive2DCompanion() {
-    const btn = $('btn-toggle-live2d');
-    const dock = $('ciel-live2d-dock');
-    const closeBtn = $('btn-live2d-close');
-    const expandBtn = $('btn-live2d-expand');
-    const popoutBtn = $('btn-live2d-popout');
-
-    if (!btn || !dock) return;
-
-    btn.addEventListener('click', () => {
-      dock.classList.toggle('hidden');
-      btn.classList.toggle('active', !dock.classList.contains('hidden'));
-    });
-
-    if (closeBtn) {
-      closeBtn.addEventListener('click', () => {
-        dock.classList.add('hidden');
-        btn.classList.remove('active');
-      });
-    }
-
-    if (expandBtn) {
-      expandBtn.addEventListener('click', () => {
-        dock.classList.toggle('expanded');
-        const icon = expandBtn.querySelector('i');
-        if (icon) {
-          icon.className = dock.classList.contains('expanded') ? 'fas fa-compress-alt' : 'fas fa-expand-alt';
-        }
-      });
-    }
-
-    if (popoutBtn) {
-      popoutBtn.addEventListener('click', () => {
-        window.open('http://localhost:12393', 'CielLive2D', 'width=520,height=720,menubar=no,toolbar=no,location=no');
-      });
-    }
   }
 
   // Launch when DOM is ready
