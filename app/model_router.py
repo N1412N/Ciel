@@ -51,7 +51,7 @@ class BrainConfigManager:
 
     def __init__(self, config_path: Path = BRAIN_CONFIG_FILE):
         self.config_path = config_path
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._data: Dict[str, Any] = self._load()
 
     def _defaults(self) -> Dict[str, Any]:
