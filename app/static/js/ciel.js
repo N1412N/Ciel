@@ -1,5 +1,68 @@
 
-  // ==========================================
+  
+
+/* ==========================================================================
+   CIEL INFINITE STUDIO — CLIENT APPLICATION LOGIC
+   Seamless management of Chat, Agent Tools, IDE, Primitive Art, Tasks,
+   Diffusion, Memory, and Voice Engine.
+   ========================================================================== */
+
+(function () {
+  'use strict';
+
+  // --- Global Application State ---
+  const state = {
+    activeView: 'chat',
+    isMiniMode: false,
+    attachedImage: null,
+    continuousVoice: false,
+    followupTimer: null,
+    memories: [],
+    currentChatId: 'chat_' + Date.now(),
+    messages: [],
+    models: [],
+    selectedModel: 'ciel-auto',
+    agentMode: true,
+    handsfreeDirectAction: localStorage.getItem('ciel_handsfree_direct') !== 'false',
+    ttsEnabled: false,
+    wakeActive: false,
+    isListening: false,
+    currentAudio: null,
+    isGenerating: false,
+    currentWorkspacePath: '',
+    activeFile: '',
+    activeFileContent: '',
+    tasks: [],
+    imageModels: [],
+    selectedImageModel: 'counterfeit-v3',
+    primitive: {
+      imagePath: '',
+      imageB64: '',
+      mode: 'combo',
+      numShapes: 50,
+      alpha: 0.55,
+      asyncTask: false,
+      svgContent: '',
+      pngPath: '',
+      svgPath: ''
+    },
+    diffusion: {
+      imagePath: '',
+      imageUrl: '',
+      imageB64: ''
+    }
+  };
+
+  let abortController = null;
+  let permPollTimer = null;
+  let sysPollTimer = null;
+  let wakePollTimer = null;
+
+  // --- DOM Elements Helper ---
+  const $ = (id) => document.getElementById(id);
+  const $$ = (sel) => document.querySelectorAll(sel);
+
+// ==========================================
   // AUTONOMOUS ACTION HUD
   // ==========================================
   let actionHudTimer = null;
@@ -223,67 +286,6 @@
 
     loadBrainConfig();
   }
-
-/* ==========================================================================
-   CIEL INFINITE STUDIO — CLIENT APPLICATION LOGIC
-   Seamless management of Chat, Agent Tools, IDE, Primitive Art, Tasks,
-   Diffusion, Memory, and Voice Engine.
-   ========================================================================== */
-
-(function () {
-  'use strict';
-
-  // --- Global Application State ---
-  const state = {
-    activeView: 'chat',
-    isMiniMode: false,
-    attachedImage: null,
-    continuousVoice: false,
-    followupTimer: null,
-    memories: [],
-    currentChatId: 'chat_' + Date.now(),
-    messages: [],
-    models: [],
-    selectedModel: 'ciel-auto',
-    agentMode: true,
-    handsfreeDirectAction: localStorage.getItem('ciel_handsfree_direct') !== 'false',
-    ttsEnabled: false,
-    wakeActive: false,
-    isListening: false,
-    currentAudio: null,
-    isGenerating: false,
-    currentWorkspacePath: '',
-    activeFile: '',
-    activeFileContent: '',
-    tasks: [],
-    imageModels: [],
-    selectedImageModel: 'counterfeit-v3',
-    primitive: {
-      imagePath: '',
-      imageB64: '',
-      mode: 'combo',
-      numShapes: 50,
-      alpha: 0.55,
-      asyncTask: false,
-      svgContent: '',
-      pngPath: '',
-      svgPath: ''
-    },
-    diffusion: {
-      imagePath: '',
-      imageUrl: '',
-      imageB64: ''
-    }
-  };
-
-  let abortController = null;
-  let permPollTimer = null;
-  let sysPollTimer = null;
-  let wakePollTimer = null;
-
-  // --- DOM Elements Helper ---
-  const $ = (id) => document.getElementById(id);
-  const $$ = (sel) => document.querySelectorAll(sel);
 
   // --- Toast Notifications ---
   function showToast(message, type = 'info', duration = 3500) {
@@ -3173,6 +3175,15 @@
     const companionQuery = new URLSearchParams(window.location.search);
     if (companionQuery.get('mode') === 'companion' || companionQuery.get('mode') === 'mini') {
       toggleMiniMode(true);
+    }
+
+    // Initialize Neural Brain Core settings UI & Action HUD
+    initBrainSettingsUI();
+    const brainModal = $('brain-modal');
+    if (brainModal) {
+      brainModal.addEventListener('click', (e) => {
+        if (e.target === brainModal) brainModal.classList.remove('active');
+      });
     }
 
     // Initial greeting if feed is empty

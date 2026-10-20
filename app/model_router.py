@@ -179,6 +179,7 @@ class ModelRouter:
 
     def __init__(self, api_url: Optional[str] = None):
         self.api_url = api_url or config.ollama.api_url
+        self.brain_manager = brain_manager
         self._cache_lock = threading.Lock()
         self._installed_models_cache: Set[str] = set()
         self._last_cache_time: float = 0.0
