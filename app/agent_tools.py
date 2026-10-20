@@ -3627,12 +3627,31 @@ def parse_and_execute_tool_call(response_text: str, user_text: str = ""):
             yield f"[ERROR] Could not parse tool syntax: {json_str[:150]}", True
             continue
 
-        tool_name = call.get("tool", "")
+        tool_name = (call.get("tool", "") or "").strip()
         args      = call.get("args", {})
 
         if not isinstance(tool_name, str) or not isinstance(args, dict):
-            yield "[ERROR] Tool name must be text and args must be an object.", True
+            yield tool_name, args, "[ERROR] Tool name must be text and args must be an object.", True
             continue
+
+        # Common model alias normalization to make execution bulletproof
+        TOOL_NAME_ALIASES = {
+            "cmd": "run_command", "powershell": "run_command", "terminal": "run_command",
+            "bash": "run_command", "exec": "run_command", "execute": "run_command",
+            "shell": "run_command", "command": "run_command",
+            "dir": "list_directory", "ls": "list_directory", "list_files": "list_directory", "files": "list_directory",
+            "cat": "read_file", "read": "read_file", "open_file": "read_file",
+            "write": "write_file", "save_file": "write_file", "edit_file": "write_file",
+            "screenshot": "take_screenshot", "capture": "take_screenshot", "screen": "take_screenshot",
+            "launch": "open_application", "open": "open_application", "app": "open_application",
+            "search": "web_search", "google": "web_search", "internet": "web_search",
+            "youtube": "play_youtube", "play": "play_youtube", "music": "play_youtube",
+            "volume": "system_control", "brightness": "system_control", "sys": "system_control",
+            "memory": "recall_memories", "memories": "recall_memories",
+        }
+        clean_name = tool_name.lower().strip()
+        if clean_name in TOOL_NAME_ALIASES:
+            tool_name = TOOL_NAME_ALIASES[clean_name]
 
         if tool_name not in TOOLS:
             log_security.warning(f"Attempted call to unknown tool: '{tool_name}'")
