@@ -2832,7 +2832,11 @@
   }
 
   // --- PERMISSION POLICIES & POPUP ---
+  let lastPermPoll = 0;
   async function pollPermissions() {
+    const now = Date.now();
+    if (!state.isGenerating && now - lastPermPoll < 6000) return;
+    lastPermPoll = now;
     try {
       const res = await fetch('/api/permission/pending');
       if (res.ok) {
