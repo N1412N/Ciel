@@ -3624,7 +3624,7 @@ def parse_and_execute_tool_call(response_text: str, user_text: str = ""):
                 pass
 
         if not call or not isinstance(call, dict):
-            yield f"[ERROR] Could not parse tool syntax: {json_str[:150]}", True
+            yield "syntax_parser", {}, f"[ERROR] Could not parse tool syntax: {json_str[:150]}", True
             continue
 
         tool_name = (call.get("tool", "") or "").strip()
@@ -3655,7 +3655,7 @@ def parse_and_execute_tool_call(response_text: str, user_text: str = ""):
 
         if tool_name not in TOOLS:
             log_security.warning(f"Attempted call to unknown tool: '{tool_name}'")
-            yield f"[ERROR] Unknown tool: '{tool_name}'. Available: {', '.join(TOOLS.keys())}", True
+            yield tool_name, args, f"[ERROR] Unknown tool: '{tool_name}'. Available: {', '.join(TOOLS.keys())}", True
             continue
 
         # Standardize common LLM parameter aliases to avoid spurious tool argument rejections
@@ -3699,7 +3699,7 @@ def parse_and_execute_tool_call(response_text: str, user_text: str = ""):
             extra = set(args.keys()) - set(allowed_args.keys())
             if extra:
                 log_security.warning(f"Rejected unexpected argument(s) {extra} for tool '{tool_name}'")
-                yield f"[ERROR] Unexpected arguments for tool '{tool_name}': {', '.join(sorted(extra))}", True
+                yield tool_name, args, f"[ERROR] Unexpected arguments for tool '{tool_name}': {', '.join(sorted(extra))}", True
                 continue
 
             type_mismatch = False
@@ -3708,7 +3708,7 @@ def parse_and_execute_tool_call(response_text: str, user_text: str = ""):
                 if expected_types and not isinstance(arg_v, expected_types):
                     exp_names = ", ".join(t.__name__ for t in expected_types) if isinstance(expected_types, tuple) else str(expected_types)
                     log_security.warning(f"Type mismatch for tool '{tool_name}', '{arg_k}': expected {exp_names}, got {type(arg_v).__name__}")
-                    yield f"[ERROR] Invalid argument type for '{arg_k}': expected {exp_names}.", True
+                    yield tool_name, args, f"[ERROR] Invalid argument type for '{arg_k}': expected {exp_names}.", True
                     type_mismatch = True
                     break
             if type_mismatch:
