@@ -225,7 +225,7 @@ class ModelRouter:
         installed = self.get_installed_models()
         return clean in installed or f"{clean}:latest" in installed
 
-    def classify_local_task(self, prompt: str, active_code: str = "") -> Tuple[str, str, str]:
+    def classify_local_task(self, prompt: str) -> Tuple[str, str, str]:
         text = (prompt or "").strip().lower()
 
         deep_keywords = [
@@ -235,21 +235,20 @@ class ModelRouter:
         if any(k in text for k in deep_keywords):
             return "qwen3:latest", "Deep reasoning", "Qwen 3 (Reasoning Engine)"
 
-        coding_signals = [
-            "build a", "write a python", "write a class", "create a backend", "fastapi",
-            "refactor", "debug this", "implement an algorithm", "unit test", "write code",
-            "pull request", "django", "flask app", "react component", "fullstack",
-            "powershell", "execute", "run command", "terminal", "script"
+        automation_signals = [
+            "powershell", "execute", "run command", "terminal", "script", "cmd",
+            "automate", "workflow", "organize", "search", "find file", "process",
+            "browse", "click", "mouse", "keyboard", "system info", "download"
         ]
-        has_heavy_code = bool(active_code) or any(s in text for s in coding_signals) or (
-            len(text.split()) > 20 and any(w in text for w in ["code", "function", "class", "script", "file"])
+        has_automation = any(s in text for s in automation_signals) or (
+            len(text.split()) > 15 and any(w in text for w in ["file", "directory", "folder", "command", "task"])
         )
-        if has_heavy_code:
-            return "qwen2.5-coder:7b", "Autonomous intelligence & coding", "7B Coder (Autonomous Core)"
+        if has_automation:
+            return "qwen2.5-coder:7b", "Autonomous intelligence & automation", "7B Core (Automation Engine)"
 
-        return "qwen2.5-coder:1.5b", "Fast dialogue & desktop query", "1.5B Coder (Speed Core)"
+        return "qwen2.5-coder:1.5b", "Fast dialogue & desktop query", "1.5B Speed Core (Assistant)"
 
-    def route_task(self, prompt: str, active_code: str = "", requested_model: Optional[str] = None) -> RouteDecision:
+    def route_task(self, prompt: str, requested_model: Optional[str] = None) -> RouteDecision:
         provider, model_name, api_key_or_url, base_url = brain_manager.get_effective_provider()
 
         # Cloud API Route
@@ -276,7 +275,7 @@ class ModelRouter:
             reason = f"Explicitly requested model: {requested_model}"
             label = f"Local ({requested_model})"
         else:
-            preferred, reason, label = self.classify_local_task(prompt, active_code)
+            preferred, reason, label = self.classify_local_task(prompt)
 
         if not online:
             return RouteDecision(

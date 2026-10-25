@@ -287,6 +287,8 @@ def tool_read_file(path: str) -> str:
         path = _resolve_safe_path(path, allow_outside=_allow_read_all_files)
     except SecurityError as e:
         return f"[ERROR] Security rejection: {e}"
+    if os.path.isdir(path):
+        return tool_list_directory(path)
     if not _allow_read_all_files:
         if not request_permission("READ FILE", f"Read file: {path}"):
             return f"[DENIED] Master cancelled permission to read file: {path}"
@@ -737,7 +739,7 @@ def tool_draw_in_paint(subject: str = "art") -> str:
     import pyautogui
     import math
 
-    pyautogui.FAILSAFE = False
+    pyautogui.FAILSAFE = True
     clean_sub = (subject or "art").lower().strip()
     
     # Check if MS Paint opens successfully
@@ -2218,7 +2220,7 @@ Manas Ciel Wisdom Core remains active and available for further commands.
 def tool_computer_mouse(action: str = "click", x: float = None, y: float = None, button: str = "left", clicks: int = 1, scroll_amount: int = 0) -> str:
     """Operate workstation mouse (click, double_click, right_click, move, scroll, drag) with pixel or normalized coordinates."""
     import pyautogui
-    pyautogui.FAILSAFE = False
+    pyautogui.FAILSAFE = True
     screen_w, screen_h = pyautogui.size()
 
     real_x, real_y = None, None
@@ -2294,7 +2296,7 @@ def tool_computer_keyboard(action: str = "type", text: str = "", keys: list = No
     import pyperclip
     import time
 
-    pyautogui.FAILSAFE = False
+    pyautogui.FAILSAFE = True
     action_lower = action.lower().strip()
     preview = (text[:40] + "...") if len(text) > 40 else (text or (str(keys) if keys else action_lower))
     if not request_permission("COMPUTER KEYBOARD", f"Keyboard {action_lower}: {preview}"):
@@ -2558,7 +2560,7 @@ def tool_execute_computer_task(target: str, task_description: str = "", steps: l
     import time
     import pygetwindow as gw
 
-    pyautogui.FAILSAFE = False
+    pyautogui.FAILSAFE = True
     info = resolve_computer_target(target, task_description)
     app_name = info.get("name", target.title())
     category = info.get("category", "app")
@@ -3668,7 +3670,7 @@ def parse_and_execute_tool_call(response_text: str, user_text: str = ""):
             "web_search": {"search_query": "query", "text": "query", "q": "query"},
             "deep_research": {"search_query": "query", "text": "query", "q": "query"},
             "generate_presentation": {"title": "topic", "subject": "topic", "query": "topic"},
-            "read_file": {"file_path": "path", "filepath": "path", "file": "path", "filename": "path"},
+            "read_file": {"file_path": "path", "filepath": "path", "file": "path", "filename": "path", "directory": "path", "folder": "path", "dir": "path"},
             "write_file": {"file_path": "path", "filepath": "path", "file": "path", "text": "content", "body": "content", "data": "content"},
             "create_file": {"file_path": "path", "filepath": "path", "file": "path", "text": "content", "body": "content", "data": "content"},
             "launch_pinned_item": {"item": "name", "target": "name", "label": "name"},

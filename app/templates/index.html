@@ -268,16 +268,13 @@
             <i class="fas fa-bolt"></i>
             <span class="rail-badge" id="task-badge">0</span>
           </button>
-          <button class="rail-btn" id="nav-ide" data-view="ide" title="Code Studio & Runner (Alt+3)">
-            <i class="fas fa-code"></i>
-          </button>
-          <button class="rail-btn" id="nav-primitive" data-view="primitive" title="Primitive Geometric Art (Alt+4)">
+          <button class="rail-btn" id="nav-primitive" data-view="primitive" title="Primitive Geometric Art (Alt+3)">
             <i class="fas fa-shapes"></i>
           </button>
-          <button class="rail-btn" id="nav-diffusion" data-view="diffusion" title="Diffusion AI Images (Alt+5)">
+          <button class="rail-btn" id="nav-diffusion" data-view="diffusion" title="Diffusion AI Images (Alt+4)">
             <i class="fas fa-palette"></i>
           </button>
-          <button class="rail-btn" id="nav-threed" data-view="threed" title="3D Model Studio (Alt+6)">
+          <button class="rail-btn" id="nav-threed" data-view="threed" title="3D Model Studio (Alt+5)">
             <i class="fas fa-cube"></i>
           </button>
           <button class="rail-btn" id="nav-memory" data-view="memory" title="Knowledge Vault (Alt+6)">
@@ -287,7 +284,7 @@
       </div>
 
       <div class="rail-bottom">
-        <button class="rail-btn" id="nav-settings" data-view="settings" title="System Settings & Telemetry">
+        <button class="rail-btn" id="nav-settings" data-view="settings" title="System Settings & Telemetry (Alt+7)">
           <i class="fas fa-sliders-h"></i>
         </button>
       </div>
@@ -414,8 +411,8 @@
             <div class="starter-pill" data-prompt="Analyze workstation system health, CPU, and active memory processes">
               <i class="fas fa-chart-line" style="color: var(--cyan);"></i> System Health
             </div>
-            <div class="starter-pill" data-prompt="Launch coding routine: review current project architecture and dependencies">
-              <i class="fas fa-laptop-code" style="color: #f59e0b;"></i> Coding Routine
+            <div class="starter-pill" data-prompt="Summarize my active tasks and check workstation system telemetry">
+              <i class="fas fa-tasks" style="color: #f59e0b;"></i> Daily Briefing
             </div>
             <div class="starter-pill" data-prompt="Search project workspace for recent Python scripts and utilities">
               <i class="fas fa-search" style="color: #38bdf8;"></i> Search Files
@@ -513,55 +510,6 @@
           </div>
           <div class="tasks-grid" id="tasks-grid">
             <!-- Dynamic task cards -->
-          </div>
-        </section>
-
-        <!-- ==========================================
-             VIEW 3: CODE IDE & TERMINAL
-             ========================================== -->
-        <section class="view-panel ide-view" id="view-ide">
-          <!-- Left File Explorer -->
-          <aside class="ide-file-tree">
-            <div class="ide-tree-header">
-              <span><i class="fas fa-folder-tree"></i> WORKSPACE</span>
-              <div class="ide-tree-actions">
-                <button class="ide-tree-btn" id="btn-ide-new-file" title="Create New File"><i class="fas fa-plus"></i></button>
-                <button class="ide-tree-btn" id="btn-ide-refresh" title="Refresh files"><i class="fas fa-sync-alt"></i></button>
-              </div>
-            </div>
-            <div class="ide-tree-list" id="ide-tree-list">
-              <!-- Files rendered dynamically -->
-            </div>
-          </aside>
-
-          <!-- Center Code Workspace -->
-          <div class="ide-workspace">
-            <div class="ide-editor-header">
-              <div class="ide-tabs">
-                <div class="ide-tab active">
-                  <i class="fas fa-file-code"></i>
-                  <span id="ide-current-filename">untitled.py</span>
-                </div>
-              </div>
-              <div class="ide-editor-actions">
-                <button class="ide-action-btn" id="btn-ide-save" title="Save file (Ctrl+S)"><i class="far fa-save"></i> Save</button>
-                <button class="ide-action-btn primary" id="btn-ide-run" title="Run code"><i class="fas fa-play"></i> Run</button>
-                <button class="ide-action-btn" id="btn-ide-send-chat" title="Send to Ciel chat"><i class="fas fa-comment"></i> Discuss with Ciel</button>
-              </div>
-            </div>
-            
-            <div class="ide-editor-body">
-              <textarea class="ide-code-textarea" id="ide-code-input" spellcheck="false" placeholder="# Write or open code here... (Ctrl+S to save)"></textarea>
-            </div>
-
-            <!-- Terminal Output Drawer -->
-            <div class="ide-terminal-panel">
-              <div class="terminal-header">
-                <span><i class="fas fa-terminal"></i> OUTPUT CONSOLE</span>
-                <button class="code-btn" id="btn-clear-term" style="font-size: 11px;">Clear</button>
-              </div>
-              <div class="terminal-output" id="ide-terminal-output">// Program execution output will appear here...</div>
-            </div>
           </div>
         </section>
 

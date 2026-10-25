@@ -25,12 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-import torch
-try:
-    import transformers
-    import diffusers
-except ImportError:
-    pass
+# PyTorch and Diffusers are lazily loaded on demand in image studio to conserve RAM
 
 import edge_tts
 import numpy as np
@@ -112,12 +107,12 @@ def get_local_ip() -> str:
     except Exception:
         return "127.0.0.1"
 
-def route_model_for_task(user_prompt: str, active_code: str = "") -> tuple[str, str]:
+def route_model_for_task(user_prompt: str) -> tuple[str, str]:
     """
     Intelligently routes a task to the optimal model for speed, memory, or deep reasoning via ModelRouter.
     Returns (model_id, human_readable_label).
     """
-    decision = model_router.route_task(user_prompt, active_code)
+    decision = model_router.route_task(user_prompt)
     return decision.model, decision.label
 
 def _find_executable(name: str, fallbacks=None) -> str:
@@ -311,6 +306,7 @@ def load_image_pipeline(model_key: str = "counterfeit-v3"):
                 pass
         _loaded_pipes.clear()
         gc.collect()
+        import torch
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
@@ -1342,12 +1338,10 @@ def api_chat():
     messages    = data.get("messages", [])
     model_req   = data.get("model", "auto")
     agent_mode  = bool(data.get("agent_mode", False))
-    active_code = data.get("active_code", "").strip()
-    active_file = data.get("active_file", "active file")
     is_ndjson = (
         request.headers.get("Accept") == "application/x-ndjson"
         or data.get("format") == "ollama"
-        or (data.get("stream") is True and "text/event-stream" not in request.headers.get("Accept", "") and not active_code and not agent_mode)
+        or (data.get("stream") is True and "text/event-stream" not in request.headers.get("Accept", "") and not agent_mode)
     )
 
     user_last = ""
@@ -1380,7 +1374,7 @@ def api_chat():
     # Dynamic Task-Based Model Routing
     routed_label = None
     if model_req in ("ciel-auto", "auto", "", None) or "auto" in str(model_req).lower():
-        model, routed_label = route_model_for_task(user_last, active_code)
+        model, routed_label = route_model_for_task(user_last)
         log.info(f"[AutoRouter] Routed prompt '{user_last[:35]}' -> {model} ({routed_label})")
     else:
         model = model_req
@@ -1393,12 +1387,7 @@ def api_chat():
         sys_content += "\n\n" + SYSTEM_PROMPT
     else:
         sys_content += "\n\n[AGENT MODE: OFF] Master has set Agent Mode to OFF. Do not execute tools or modify/access files unless Master enables Agent Mode."
-    if active_code:
-        sys_content += (
-            f"\n\n[Active Workspace Context: file='{active_file}']\n"
-            f"```\n{active_code[:3500]}\n```\n"
-            "(Master is currently reviewing this file. Use this context when asked.)"
-        )
+
     if not isinstance(messages, list) or len(messages) > 100:
         return jsonify({"status": "error", "message": "messages must be a list with at most 100 items"}), 400
     filtered = [dict(m) for m in messages if isinstance(m, dict) and m.get("role") != "system"]
@@ -1498,7 +1487,7 @@ def api_chat():
         routed_label = lbl_map.get(provider, f"{provider.upper()} ({model})")
     else:
         provider = "ollama"
-        model, routed_label = route_model_for_task(user_last, active_code)
+        model, routed_label = route_model_for_task(user_last)
 
     def generate():
         _active_abort_event.clear()
@@ -1645,39 +1634,58 @@ def api_chat():
         # 1. Primary Model Generation
         yield from _stream_engine(final_msgs, model, provider, allow_heal=True)
 
-        # 2. Multi-Turn Autonomous Tool Execution & Synthesis
-        if agent_mode and full_response.strip():
-            tool_outputs = []
-            for item in parse_and_execute_tool_call(full_response, user_last):
-                if len(item) == 4:
-                    tool_name, tool_args, tool_result, was_called = item
-                else:
-                    tool_result, was_called = item
-                    tool_name = "tool"
-                    tool_args = {}
-                if was_called and tool_result:
-                    yield f"data: {json.dumps({'content': '', 'done': False, 'tool_name': tool_name, 'tool_args': tool_args, 'tool_result': tool_result})}\n\n"
-                    tool_outputs.append(f"[{tool_name}]: {tool_result}")
+        # 2. Multi-Step Autonomous Agent Execution Loop
+        if agent_mode:
+            MAX_AGENT_STEPS = 8
+            current_msgs = list(final_msgs)
+            step_count = 0
 
-            if tool_outputs:
-                combined = "\n\n---\n\n".join(tool_outputs)
+            while step_count < MAX_AGENT_STEPS and not _active_abort_event.is_set():
+                if not full_response.strip():
+                    break
+
+                latest_reply = full_response
+                tool_items = list(parse_and_execute_tool_call(latest_reply, user_last))
+                if not tool_items:
+                    break
+
+                step_outputs = []
+                for item in tool_items:
+                    if _active_abort_event.is_set():
+                        break
+                    if len(item) == 4:
+                        tool_name, tool_args, tool_result, was_called = item
+                    else:
+                        tool_result, was_called = item
+                        tool_name = "tool"
+                        tool_args = {}
+
+                    if was_called and tool_result:
+                        step_count += 1
+                        yield f"data: {json.dumps({'content': '', 'done': False, 'step': step_count, 'max_steps': MAX_AGENT_STEPS, 'tool_name': tool_name, 'tool_args': tool_args, 'tool_result': tool_result})}\n\n"
+                        step_outputs.append(f"[{tool_name}]: {tool_result}")
+
+                if not step_outputs or _active_abort_event.is_set():
+                    break
+
+                combined = "\n\n---\n\n".join(step_outputs)
                 if len(combined) > 6000:
                     combined = combined[:6000] + "\n...[truncated for length]"
 
-                synthesis_msgs = final_msgs + [
-                    {"role": "assistant", "content": full_response},
-                    {
-                        "role": "user",
-                        "content": (
-                            f"[Report: Subsystem Tool Execution Result]\n{combined}\n\n"
-                            "[Directive]: Synthesize the executed tool output above. State what was accomplished "
-                            "in your calm, intelligent Tensura Manas Ciel persona. Address Master directly."
-                        ),
-                    },
-                ]
+                current_msgs.append({"role": "assistant", "content": latest_reply})
+                current_msgs.append({
+                    "role": "user",
+                    "content": (
+                        f"[Report: Subsystem Execution Step {step_count}/{MAX_AGENT_STEPS}]\n{combined}\n\n"
+                        "[Directive]: If additional tools are required to fulfill Master's directive, invoke the next tool call immediately. "
+                        "If the task is complete, synthesize the findings concisely in your calm, intelligent Tensura Manas Ciel persona."
+                    ),
+                })
+
                 sep_event = json.dumps({'content': '\n\n', 'thinking': '', 'done': False})
                 yield f"data: {sep_event}\n\n"
-                yield from _stream_engine(synthesis_msgs, model, provider, allow_heal=False)
+                full_response = ""
+                yield from _stream_engine(current_msgs, model, provider, allow_heal=False)
 
         yield f"data: {json.dumps({'content': '', 'done': True})}\n\n"
 
@@ -2176,62 +2184,7 @@ def api_generate_image():
         log.error(f"[Image] Generation error: {e}", exc_info=True)
         return jsonify({"status": "error", "message": str(e)}), 500
 
-# ── Real-ESRGAN Anime 4x HD Upscaler (Stage 7 of Anime Pipeline) ──
-import torch
-
-class _ResidualDenseBlock(torch.nn.Module):
-    def __init__(self, num_feat=64, num_grow_ch=32):
-        super().__init__()
-        self.conv1 = torch.nn.Conv2d(num_feat, num_grow_ch, 3, 1, 1)
-        self.conv2 = torch.nn.Conv2d(num_feat + num_grow_ch, num_grow_ch, 3, 1, 1)
-        self.conv3 = torch.nn.Conv2d(num_feat + 2 * num_grow_ch, num_grow_ch, 3, 1, 1)
-        self.conv4 = torch.nn.Conv2d(num_feat + 3 * num_grow_ch, num_grow_ch, 3, 1, 1)
-        self.conv5 = torch.nn.Conv2d(num_feat + 4 * num_grow_ch, num_feat, 3, 1, 1)
-        self.lrelu = torch.nn.LeakyReLU(negative_slope=0.2, inplace=True)
-
-    def forward(self, x):
-        x1 = self.lrelu(self.conv1(x))
-        x2 = self.lrelu(self.conv2(torch.cat((x, x1), 1)))
-        x3 = self.lrelu(self.conv3(torch.cat((x, x1, x2), 1)))
-        x4 = self.lrelu(self.conv4(torch.cat((x, x1, x2, x3), 1)))
-        x5 = self.conv5(torch.cat((x, x1, x2, x3, x4), 1))
-        return x5 * 0.2 + x
-
-class _RRDB(torch.nn.Module):
-    def __init__(self, num_feat, num_grow_ch=32):
-        super().__init__()
-        self.rdb1 = _ResidualDenseBlock(num_feat, num_grow_ch)
-        self.rdb2 = _ResidualDenseBlock(num_feat, num_grow_ch)
-        self.rdb3 = _ResidualDenseBlock(num_feat, num_grow_ch)
-
-    def forward(self, x):
-        out = self.rdb1(x)
-        out = self.rdb2(out)
-        out = self.rdb3(out)
-        return out * 0.2 + x
-
-class _RRDBNet(torch.nn.Module):
-    def __init__(self, num_in_ch=3, num_out_ch=3, scale=4, num_feat=64, num_block=6, num_grow_ch=32):
-        super().__init__()
-        self.scale = scale
-        self.conv_first = torch.nn.Conv2d(num_in_ch, num_feat, 3, 1, 1)
-        self.body = torch.nn.Sequential(*[_RRDB(num_feat, num_grow_ch) for _ in range(num_block)])
-        self.conv_body = torch.nn.Conv2d(num_feat, num_feat, 3, 1, 1)
-        self.conv_up1 = torch.nn.Conv2d(num_feat, num_feat, 3, 1, 1)
-        self.conv_up2 = torch.nn.Conv2d(num_feat, num_feat, 3, 1, 1)
-        self.conv_hr = torch.nn.Conv2d(num_feat, num_feat, 3, 1, 1)
-        self.conv_last = torch.nn.Conv2d(num_feat, num_out_ch, 3, 1, 1)
-        self.lrelu = torch.nn.LeakyReLU(negative_slope=0.2, inplace=True)
-
-    def forward(self, x):
-        feat = self.conv_first(x)
-        body_feat = self.conv_body(self.body(feat))
-        feat = feat + body_feat
-        feat = self.lrelu(self.conv_up1(torch.nn.functional.interpolate(feat, scale_factor=2, mode='nearest')))
-        feat = self.lrelu(self.conv_up2(torch.nn.functional.interpolate(feat, scale_factor=2, mode='nearest')))
-        out = self.conv_last(self.lrelu(self.conv_hr(feat)))
-        return out
-
+# ── Real-ESRGAN Anime 4x HD Upscaler (Lazy Loaded) ──
 _upscaler_model = None
 _upscaler_lock = threading.Lock()
 
@@ -2246,6 +2199,60 @@ def get_anime_upscaler():
         if not os.path.exists(weight_path):
             return None
         import torch
+
+        class _ResidualDenseBlock(torch.nn.Module):
+            def __init__(self, num_feat=64, num_grow_ch=32):
+                super().__init__()
+                self.conv1 = torch.nn.Conv2d(num_feat, num_grow_ch, 3, 1, 1)
+                self.conv2 = torch.nn.Conv2d(num_feat + num_grow_ch, num_grow_ch, 3, 1, 1)
+                self.conv3 = torch.nn.Conv2d(num_feat + 2 * num_grow_ch, num_grow_ch, 3, 1, 1)
+                self.conv4 = torch.nn.Conv2d(num_feat + 3 * num_grow_ch, num_grow_ch, 3, 1, 1)
+                self.conv5 = torch.nn.Conv2d(num_feat + 4 * num_grow_ch, num_feat, 3, 1, 1)
+                self.lrelu = torch.nn.LeakyReLU(negative_slope=0.2, inplace=True)
+
+            def forward(self, x):
+                x1 = self.lrelu(self.conv1(x))
+                x2 = self.lrelu(self.conv2(torch.cat((x, x1), 1)))
+                x3 = self.lrelu(self.conv3(torch.cat((x, x1, x2), 1)))
+                x4 = self.lrelu(self.conv4(torch.cat((x, x1, x2, x3), 1)))
+                x5 = self.conv5(torch.cat((x, x1, x2, x3, x4), 1))
+                return x5 * 0.2 + x
+
+        class _RRDB(torch.nn.Module):
+            def __init__(self, num_feat, num_grow_ch=32):
+                super().__init__()
+                self.rdb1 = _ResidualDenseBlock(num_feat, num_grow_ch)
+                self.rdb2 = _ResidualDenseBlock(num_feat, num_grow_ch)
+                self.rdb3 = _ResidualDenseBlock(num_feat, num_grow_ch)
+
+            def forward(self, x):
+                out = self.rdb1(x)
+                out = self.rdb2(out)
+                out = self.rdb3(out)
+                return out * 0.2 + x
+
+        class _RRDBNet(torch.nn.Module):
+            def __init__(self, num_in_ch=3, num_out_ch=3, scale=4, num_feat=64, num_block=6, num_grow_ch=32):
+                super().__init__()
+                self.scale = scale
+                self.conv_first = torch.nn.Conv2d(num_in_ch, num_feat, 3, 1, 1)
+                self.body = torch.nn.Sequential(*[_RRDB(num_feat, num_grow_ch) for _ in range(num_block)])
+                self.conv_body = torch.nn.Conv2d(num_feat, num_feat, 3, 1, 1)
+                self.conv_up1 = torch.nn.Conv2d(num_feat, num_feat, 3, 1, 1)
+                self.conv_up2 = torch.nn.Conv2d(num_feat, num_feat, 3, 1, 1)
+                self.conv_hr = torch.nn.Conv2d(num_feat, num_feat, 3, 1, 1)
+                self.conv_last = torch.nn.Conv2d(num_feat, num_out_ch, 3, 1, 1)
+                self.lrelu = torch.nn.LeakyReLU(negative_slope=0.2, inplace=True)
+
+            def forward(self, x):
+                feat = self.conv_first(x)
+                body_feat = self.conv_body(self.body(feat))
+                feat = feat + body_feat
+                feat = self.lrelu(self.conv_up1(torch.nn.functional.interpolate(feat, scale_factor=2, mode='nearest')))
+                feat = self.lrelu(self.conv_up2(torch.nn.functional.interpolate(feat, scale_factor=2, mode='nearest')))
+                out = self.conv_last(self.lrelu(self.conv_hr(feat)))
+                return out
+
         net = _RRDBNet(num_in_ch=3, num_out_ch=3, num_feat=64, num_block=6, num_grow_ch=32, scale=4)
         sd = torch.load(weight_path, map_location="cpu")
         if "params_ema" in sd:
@@ -2392,161 +2399,7 @@ def api_upscale_image():
         log.error(f"[Upscaler] Upscale error: {e}", exc_info=True)
         return jsonify({"status": "error", "message": f"Upscale error: {str(e)}"}), 500
 
-@app.route("/api/ide/tree")
-def api_ide_tree():
-    raw_path = request.args.get("path", DEFAULT_WORKSPACE)
-    try:
-        req_path = str(_workspace_path(raw_path))
-    except SecurityError as exc:
-        return jsonify({"status": "error", "message": str(exc)}), 400
-    if not os.path.isdir(req_path):
-        return jsonify({"status": "error", "message": "Workspace directory not found"}), 404
-    items = []
-    skip = {"__pycache__", "venv", ".git", "node_modules", ".env"}
-    try:
-        for entry in sorted(os.listdir(req_path)):
-            if entry.startswith(".") or entry in skip:
-                continue
-            full = os.path.join(req_path, entry)
-            items.append({"name": entry, "path": full, "type": "directory" if os.path.isdir(full) else "file", "ext": os.path.splitext(entry)[1].lower() if os.path.isfile(full) else ""})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 500
-    return jsonify({"status": "success", "current_path": req_path, "parent_path": os.path.dirname(req_path) or None, "items": items})
-
-@app.route("/api/ide/read", methods=["POST"])
-def api_ide_read():
-    data = _json_object()
-    raw_path = data.get("path", "").strip()
-    try:
-        file_path = str(_workspace_path(raw_path))
-    except SecurityError as exc:
-        return jsonify({"status": "error", "message": str(exc)}), 400
-    if not os.path.isfile(file_path):
-        return jsonify({"status": "error", "message": "File not found"}), 404
-    try:
-        with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-            content = f.read()
-        return jsonify({"status": "success", "path": file_path, "filename": os.path.basename(file_path), "content": content})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 500
-
-@app.route("/api/ide/save", methods=["POST"])
-def api_ide_save():
-    data = _json_object()
-    raw_path = data.get("path", "").strip()
-    content = data.get("content", "")
-    if not raw_path or not isinstance(content, str):
-        return jsonify({"status": "error", "message": "Path and text content are required"}), 400
-    try:
-        file_path = str(_workspace_path(raw_path))
-        if not request_permission("IDE WRITE", f"Save file: {file_path} ({len(content):,} characters)"):
-            return jsonify({"status": "denied", "message": "Save cancelled by Master"}), 403
-        os.makedirs(os.path.dirname(os.path.abspath(file_path)), exist_ok=True)
-        with open(file_path, "w", encoding="utf-8") as f:
-            f.write(content)
-        return jsonify({"status": "success", "message": f"Saved {os.path.basename(file_path)}"})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 500
-
-@app.route("/api/ide/create", methods=["POST"])
-def api_ide_create():
-    data = _json_object()
-    folder = data.get("folder", DEFAULT_WORKSPACE)
-    filename = data.get("filename", "").strip()
-    try:
-        folder_path = _workspace_path(folder)
-    except SecurityError as exc:
-        return jsonify({"status": "error", "message": str(exc)}), 400
-    if not filename:
-        return jsonify({"status": "error", "message": "Filename required"}), 400
-    if any(c in filename for c in '/:*?"<>|\\'):
-        return jsonify({"status": "error", "message": "Invalid filename characters"}), 400
-    full_path = str((folder_path / filename).resolve())
-    try:
-        _workspace_path(full_path)
-        if not request_permission("IDE CREATE", f"Create file: {full_path}"):
-            return jsonify({"status": "denied", "message": "Create cancelled by Master"}), 403
-        if not os.path.exists(full_path):
-            os.makedirs(os.path.dirname(os.path.abspath(full_path)), exist_ok=True)
-            open(full_path, "w").close()
-        return jsonify({"status": "success", "path": full_path, "filename": filename})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 500
-
-@app.route("/api/ide/run", methods=["POST"])
-def api_ide_run():
-    data = _json_object()
-    code = data.get("code", "")
-    raw_path = data.get("path", "").strip()
-    lang = (data.get("lang") or "").lower().strip()
-    if not isinstance(code, str) or len(code) > 1_000_000:
-        return jsonify({"status": "error", "message": "Code must be text under 1 MB"}), 400
-    file_path = ""
-    if raw_path:
-        try:
-            file_path = str(_workspace_path(raw_path))
-        except SecurityError as exc:
-            return jsonify({"status": "error", "message": str(exc)}), 400
-    if file_path and os.path.isfile(file_path):
-        ext = os.path.splitext(file_path)[1].lower()
-    else:
-        ext = {"python": ".py", "py": ".py", "cpp": ".cpp", "c": ".cpp", "java": ".java", "javascript": ".js", "js": ".js", "typescript": ".ts", "ts": ".ts"}.get(lang, ".py")
-    try:
-        if not request_permission("IDE RUN", f"Execute {lang or ext} code from {file_path or 'temporary editor buffer'}"):
-            return jsonify({"status": "denied", "message": "Execution cancelled by Master"}), 403
-        if ext == ".py":
-            if file_path and os.path.isfile(file_path):
-                src = file_path; cwd = os.path.dirname(file_path)
-            else:
-                tmp = tempfile.mkdtemp(); src = os.path.join(tmp, "script.py"); Path(src).write_text(code, encoding="utf-8"); cwd = DEFAULT_WORKSPACE
-            res = subprocess.run([sys.executable, src], capture_output=True, text=True, timeout=30, cwd=cwd)
-            return jsonify({"status": "success", "stdout": res.stdout, "stderr": res.stderr, "exit_code": res.returncode})
-        elif ext in {".cpp", ".c", ".cc", ".cxx"}:
-            gpp = _find_executable("g++", [r"C:\Program Files\CodeBlocks\MinGW\bin\g++.exe", r"C:\MinGW\bin\g++.exe", r"C:\msys64\mingw64\bin\g++.exe"])
-            if not gpp:
-                return jsonify({"status": "error", "stdout": "", "stderr": "[Notice] C++ compiler (g++) not found. Install MinGW-w64.", "exit_code": 1})
-            tmp = tempfile.mkdtemp(); exe = os.path.join(tmp, "program.exe")
-            if file_path and os.path.isfile(file_path):
-                src = file_path; wd = os.path.dirname(file_path)
-            else:
-                src = os.path.join(tmp, "main.cpp"); Path(src).write_text(code, encoding="utf-8"); wd = tmp
-            comp = subprocess.run([gpp, src, "-o", exe], capture_output=True, text=True, timeout=30, cwd=wd)
-            if comp.returncode != 0:
-                return jsonify({"status": "success", "stdout": "", "stderr": f"[C++ Compile Error]\n{comp.stderr}", "exit_code": comp.returncode})
-            run = subprocess.run([exe], capture_output=True, text=True, timeout=30, cwd=wd)
-            return jsonify({"status": "success", "stdout": run.stdout, "stderr": run.stderr, "exit_code": run.returncode})
-        elif ext == ".java":
-            javac = _find_executable("javac", [r"C:\Program Files\Java\jdk-17\bin\javac.exe", r"C:\Program Files\Java\jdk-21\bin\javac.exe"])
-            java  = _find_executable("java",  [r"C:\Program Files\Java\jdk-17\bin\java.exe",  r"C:\Program Files\Java\jdk-21\bin\java.exe"])
-            if not javac or not java:
-                return jsonify({"status": "error", "stdout": "", "stderr": "[Notice] JDK not found. Install JDK 17+.", "exit_code": 1})
-            m = re.search(r"(?:public\s+)?class\s+([A-Za-z0-9_]+)", code); cls = m.group(1) if m else "Main"
-            if file_path and os.path.isfile(file_path):
-                src = file_path; wd = os.path.dirname(file_path)
-            else:
-                tmp = tempfile.mkdtemp(); src = os.path.join(tmp, f"{cls}.java"); Path(src).write_text(code, encoding="utf-8"); wd = tmp
-            comp = subprocess.run([javac, src], capture_output=True, text=True, timeout=30, cwd=wd)
-            if comp.returncode != 0:
-                return jsonify({"status": "success", "stdout": "", "stderr": f"[Java Compile Error]\n{comp.stderr}", "exit_code": comp.returncode})
-            run = subprocess.run([java, "-cp", wd, cls], capture_output=True, text=True, timeout=30, cwd=wd)
-            return jsonify({"status": "success", "stdout": run.stdout, "stderr": run.stderr, "exit_code": run.returncode})
-        elif ext in {".js", ".ts"}:
-            node = _find_executable("node")
-            if not node:
-                return jsonify({"status": "error", "stdout": "", "stderr": "[Notice] Node.js not found.", "exit_code": 1})
-            if file_path and os.path.isfile(file_path):
-                src = file_path; wd = os.path.dirname(file_path)
-            else:
-                tmp = tempfile.mkdtemp(); src = os.path.join(tmp, "script.js"); Path(src).write_text(code, encoding="utf-8"); wd = DEFAULT_WORKSPACE
-            run = subprocess.run([node, src], capture_output=True, text=True, timeout=30, cwd=wd)
-            return jsonify({"status": "success", "stdout": run.stdout, "stderr": run.stderr, "exit_code": run.returncode})
-        else:
-            return jsonify({"status": "error", "message": f"Execution not supported for '{ext}'"}), 400
-    except subprocess.TimeoutExpired:
-        return jsonify({"status": "error", "message": "Execution timed out (30s)"}), 408
-    except Exception as e:
-        log.error(f"[IDE Run] {e}")
-        return jsonify({"status": "error", "message": str(e)}), 500
+# IDE routes completely removed in favor of pure AI assistant
 
 @app.route("/api/memory", methods=["GET"])
 def api_get_memory():

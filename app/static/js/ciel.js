@@ -29,9 +29,7 @@
     isListening: false,
     currentAudio: null,
     isGenerating: false,
-    currentWorkspacePath: '',
-    activeFile: '',
-    activeFileContent: '',
+
     tasks: [],
     imageModels: [],
     selectedImageModel: 'counterfeit-v3',
@@ -67,7 +65,7 @@
   // ==========================================
   let actionHudTimer = null;
 
-  function showActionHUD(toolName, detail) {
+  function showActionHUD(toolName, detail, step, maxSteps) {
     const hud = $('autonomous-action-hud');
     if (!hud) return;
     const tag = $('hud-tool-tag');
@@ -78,7 +76,13 @@
       const clean = typeof detail === 'string' ? detail : JSON.stringify(detail);
       text.textContent = clean ? clean.slice(0, 120) : 'Executing tool on workstation...';
     }
-    if (label) label.textContent = 'EXECUTING TOOL';
+    if (label) {
+      if (step && maxSteps) {
+        label.textContent = `EXECUTING TOOL (STEP ${step}/${maxSteps})`;
+      } else {
+        label.textContent = 'EXECUTING TOOL';
+      }
+    }
     hud.style.display = 'flex';
 
     if (actionHudTimer) clearTimeout(actionHudTimer);
@@ -939,7 +943,6 @@
     const titles = {
       chat: { title: 'Chat & Copilot', icon: 'fa-comment-dots' },
       tasks: { title: 'Autonomous Tasks', icon: 'fa-bolt' },
-      ide: { title: 'Code IDE & Terminal', icon: 'fa-code' },
       primitive: { title: 'Primitive Geometric Studio', icon: 'fa-shapes' },
       diffusion: { title: 'AI Image Diffusion', icon: 'fa-palette' },
       threed: { title: '3D Model Studio & Mesh Viewport', icon: 'fa-cube' },
@@ -952,7 +955,6 @@
 
     // View specific hooks
     if (viewName === 'tasks') loadTasks();
-    if (viewName === 'ide') loadIdeTree();
     if (viewName === 'diffusion') loadDiffusionModels();
     if (viewName === 'threed') {
       if (typeof window.init3DStudio === 'function') setTimeout(window.init3DStudio, 100);
@@ -965,7 +967,6 @@
       const viewStateMap = {
         chat: 'breathing',
         tasks: 'working',
-        ide: 'solving',
         primitive: 'shaping',
         diffusion: 'shaping',
         threed: 'shaping',
@@ -1126,8 +1127,6 @@
         <span><i class="fas fa-code"></i> ${lang}</span>
         <div class="code-actions">
           <button class="code-btn btn-code-copy"><i class="far fa-copy"></i> Copy</button>
-          <button class="code-btn btn-code-run"><i class="fas fa-play"></i> Run</button>
-          <button class="code-btn btn-code-ide"><i class="fas fa-external-link-alt"></i> IDE</button>
         </div>
       `;
 
@@ -1138,35 +1137,6 @@
       header.querySelector('.btn-code-copy').addEventListener('click', () => {
         navigator.clipboard.writeText(block.innerText);
         showToast('Code copied!', 'success');
-      });
-
-      header.querySelector('.btn-code-run').addEventListener('click', async () => {
-        showToast('Executing code snippet...', 'info');
-        try {
-          const res = await fetch('/api/ide/run', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code: block.innerText, lang: lang })
-          });
-          const result = await res.json();
-          let outBox = wrapper.querySelector('.code-run-output');
-          if (!outBox) {
-            outBox = document.createElement('div');
-            outBox.className = 'tool-call-args code-run-output';
-            outBox.style.marginTop = '8px';
-            wrapper.appendChild(outBox);
-          }
-          outBox.textContent = (result.stdout || '') + (result.stderr || `[Exit Code: ${result.exit_code}]`);
-        } catch (e) {
-          showToast('Execution error: ' + e, 'error');
-        }
-      });
-
-      header.querySelector('.btn-code-ide').addEventListener('click', () => {
-        $('ide-code-input').value = block.innerText;
-        $('ide-current-filename').textContent = 'snippet.' + (lang === 'python' ? 'py' : lang === 'javascript' ? 'js' : 'txt');
-        switchView('ide');
-        showToast('Opened in IDE', 'info');
       });
     });
   }
@@ -1205,9 +1175,6 @@
     abortController = new AbortController();
 
     try {
-      const activeCode = state.activeFileContent || '';
-      const activeFile = state.activeFile || '';
-
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: {
@@ -1218,9 +1185,7 @@
           messages: state.messages.filter(m => !m.wasAborted && (m.role !== 'ciel' || (m.content && m.content.trim()))).map(m => ({ role: m.role === 'ciel' ? 'assistant' : 'user', content: m.content })), 
           images: attachedImg ? [attachedImg] : [],
           model: state.selectedModel,
-          agent_mode: state.agentMode,
-          active_code: activeCode,
-          active_file: activeFile
+          agent_mode: state.agentMode
         }),
         signal: abortController.signal
       });
@@ -1287,7 +1252,7 @@
                   <div class="tool-call-result">→ ${escapeHtml(String(data.tool_result))}</div>
                 </div>
               `;
-              showActionHUD(tName, data.tool_result);
+              showActionHUD(tName, data.tool_result, data.step, data.max_steps);
             }
 
             // Handle routed model announcement
@@ -1997,137 +1962,6 @@
       });
     } catch (e) {
       console.warn('Error loading tasks:', e);
-    }
-  }
-
-  // --- CODE IDE WORKSPACE LOGIC ---
-  async function loadIdeTree(dirPath = '') {
-    try {
-      const url = dirPath ? `/api/ide/tree?path=${encodeURIComponent(dirPath)}` : '/api/ide/tree';
-      const res = await fetch(url);
-      const data = await res.json();
-      const list = $('ide-tree-list');
-      list.innerHTML = '';
-
-      if (data.status === 'success' && data.items) {
-        state.currentWorkspacePath = data.current_path || '';
-
-        // If parent path available, add Up row
-        if (data.parent_path) {
-          const upRow = document.createElement('div');
-          upRow.className = 'tree-item';
-          upRow.innerHTML = `<i class="fas fa-level-up-alt" style="color: var(--amber);"></i> <span>.. (Parent Folder)</span>`;
-          upRow.addEventListener('click', () => loadIdeTree(data.parent_path));
-          list.appendChild(upRow);
-        }
-
-        data.items.forEach(item => {
-          const row = document.createElement('div');
-          row.className = `tree-item ${item.path === state.activeFile ? 'active' : ''}`;
-          const isDir = item.type === 'directory' || item.is_dir;
-          const icon = isDir ? 'fa-folder' : 'fa-file-code';
-          const iconColor = isDir ? 'color: var(--amber);' : 'color: var(--cyan);';
-          row.innerHTML = `<i class="fas ${icon}" style="${iconColor}"></i> <span>${escapeHtml(item.name)}</span>`;
-          
-          if (isDir) {
-            row.addEventListener('click', () => loadIdeTree(item.path));
-          } else {
-            row.addEventListener('click', () => openIdeFile(item.path, item.name));
-          }
-          list.appendChild(row);
-        });
-      }
-    } catch (e) {
-      console.warn('Failed to load IDE tree:', e);
-    }
-  }
-
-  async function openIdeFile(filePath, fileName) {
-    try {
-      const res = await fetch('/api/ide/read', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: filePath })
-      });
-      const data = await res.json();
-      if (data.status === 'success') {
-        state.activeFile = filePath;
-        state.activeFileContent = data.content;
-        $('ide-code-input').value = data.content;
-        $('ide-current-filename').textContent = fileName;
-        showToast('Loaded ' + fileName, 'success');
-        // highlight tree active item
-        $$('.tree-item').forEach(el => el.classList.remove('active'));
-      }
-    } catch (e) {
-      showToast('Failed to open file: ' + e, 'error');
-    }
-  }
-
-  async function saveIdeFile() {
-    if (!state.activeFile) {
-      showToast('No active file selected. Create a file first.', 'warning');
-      return;
-    }
-    const content = $('ide-code-input').value;
-    try {
-      const res = await fetch('/api/ide/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: state.activeFile, content: content })
-      });
-      const data = await res.json();
-      if (data.status === 'success') {
-        state.activeFileContent = content;
-        showToast('Saved ' + state.activeFile, 'success');
-      } else {
-        showToast('Save failed: ' + data.message, 'error');
-      }
-    } catch (e) {
-      showToast('Save error: ' + e, 'error');
-    }
-  }
-
-  async function createIdeFile() {
-    const filename = prompt('Enter new file name (e.g., test.py, index.js):');
-    if (!filename || !filename.trim()) return;
-
-    try {
-      const res = await fetch('/api/ide/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          folder: state.currentWorkspacePath || undefined,
-          filename: filename.trim()
-        })
-      });
-      const data = await res.json();
-      if (data.status === 'success') {
-        showToast('Created ' + filename, 'success');
-        loadIdeTree(state.currentWorkspacePath);
-        openIdeFile(data.path, filename);
-      } else {
-        showToast('File creation failed: ' + data.message, 'error');
-      }
-    } catch (e) {
-      showToast('Creation error: ' + e, 'error');
-    }
-  }
-
-  async function runIdeCode() {
-    const code = $('ide-code-input').value;
-    const term = $('ide-terminal-output');
-    term.textContent = 'Executing...\n';
-    try {
-      const res = await fetch('/api/ide/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: code, path: state.activeFile })
-      });
-      const data = await res.json();
-      term.textContent = (data.stdout || '') + (data.stderr || '') + `\n[Process terminated with exit code: ${data.exit_code}]`;
-    } catch (e) {
-      term.textContent = `Execution failed: ${e}`;
     }
   }
 
@@ -2884,12 +2718,28 @@
 
   // --- INITIALIZATION ---
   function initApp() {
-    // Navigation Rail Buttons
+    // Navigation Rail Buttons & Alt+1..7 Shortcuts
     $$('.rail-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         const view = btn.dataset.view;
         if (view) switchView(view);
       });
+    });
+
+    const altViewMap = {
+      '1': 'chat',
+      '2': 'tasks',
+      '3': 'primitive',
+      '4': 'diffusion',
+      '5': 'threed',
+      '6': 'memory',
+      '7': 'settings'
+    };
+    window.addEventListener('keydown', (e) => {
+      if (e.altKey && altViewMap[e.key]) {
+        e.preventDefault();
+        switchView(altViewMap[e.key]);
+      }
     });
 
     // Chat Composer
@@ -2978,27 +2828,7 @@
     // Tasks Center
     $('btn-refresh-tasks').addEventListener('click', loadTasks);
 
-    // IDE Buttons & Hotkeys
-    $('btn-ide-save').addEventListener('click', saveIdeFile);
-    $('btn-ide-run').addEventListener('click', runIdeCode);
-    $('btn-ide-refresh').addEventListener('click', () => loadIdeTree(state.currentWorkspacePath));
-    $('btn-ide-new-file').addEventListener('click', createIdeFile);
-    $('btn-clear-term').addEventListener('click', () => $('ide-terminal-output').textContent = '// Console cleared.\n');
-    $('btn-ide-send-chat').addEventListener('click', () => {
-      if (!state.activeFileContent) return;
-      $('chat-input').value = `Please analyze and improve this code from ${state.activeFile}:\n\n\`\`\`\n${state.activeFileContent}\n\`\`\``;
-      switchView('chat');
-      $('chat-input').focus();
-    });
 
-    window.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        if (state.activeView === 'ide') {
-          e.preventDefault();
-          saveIdeFile();
-        }
-      }
-    });
 
     // Memory buttons
     $('btn-add-memory').addEventListener('click', addMemoryFact);

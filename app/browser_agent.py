@@ -56,7 +56,7 @@ def _get_browser_llm():
     # Fallback to local Ollama
     try:
         ollama_url = os.environ.get("OLLAMA_API_URL", "http://127.0.0.1:11434")
-        default_model = os.environ.get("CIEL_DEFAULT_MODEL", "qwen2.5:7b")
+        default_model = os.environ.get("CIEL_DEFAULT_MODEL", "qwen2.5-coder:7b")
         return ChatOllama(model=default_model, host=ollama_url)
     except Exception as e:
         log.warning(f"Could not initialize ChatOllama: {e}")
