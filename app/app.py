@@ -1678,7 +1678,8 @@ def api_chat():
                     "content": (
                         f"[Report: Subsystem Execution Step {step_count}/{MAX_AGENT_STEPS}]\n{combined}\n\n"
                         "[Directive]: If additional tools are required to fulfill Master's directive, invoke the next tool call immediately. "
-                        "If the task is complete, synthesize the findings concisely in your calm, intelligent Tensura Manas Ciel persona."
+                        "If an error was encountered in this step, analyze the failure, adjust arguments, or select an alternative tool to resolve the issue autonomously. "
+                        "If the directive is fully satisfied, synthesize the final results concisely in your calm, intelligent Tensura Manas Ciel persona."
                     ),
                 })
 

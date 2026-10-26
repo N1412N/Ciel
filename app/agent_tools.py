@@ -3160,6 +3160,65 @@ def _safe_eval_node(node: ast.AST) -> Any:
         raise ValueError(f"Unknown constant: {node.id}")
     raise ValueError(f"Unsupported expression: {type(node).__name__}")
 
+
+def tool_executive_briefing() -> str:
+    """Generate an executive workstation briefing covering CPU/RAM telemetry, active window focus, Git workspace, and AI readiness."""
+    import psutil
+    import datetime
+    import subprocess
+    lines = ["### [REPORT: MANAS CIEL EXECUTIVE BRIEFING]"]
+    
+    # 1. Core Telemetry
+    try:
+        cpu = psutil.cpu_percent(interval=0.08)
+        mem = psutil.virtual_memory()
+        battery = psutil.sensors_battery()
+        bat_str = f" | Battery: {battery.percent}% {'(Charging)' if battery.power_plugged else '(Discharging)'}" if battery else ""
+        lines.append(f"- **System Telemetry**: CPU {cpu}% | RAM {round(mem.used/(1024**3), 1)}GB / {round(mem.total/(1024**3), 1)}GB ({mem.percent}%){bat_str}")
+    except Exception as e:
+        lines.append(f"- **System Telemetry**: Unavailable ({e})")
+        
+    # 2. Active Window & Screen Context
+    try:
+        import ctypes
+        hwnd = ctypes.windll.user32.GetForegroundWindow()
+        length = ctypes.windll.user32.GetWindowTextLengthW(hwnd)
+        buff = ctypes.create_unicode_buffer(length + 1)
+        ctypes.windll.user32.GetWindowTextW(hwnd, buff, length + 1)
+        active_title = buff.value or "Desktop / Background"
+        sw = ctypes.windll.user32.GetSystemMetrics(0)
+        sh = ctypes.windll.user32.GetSystemMetrics(1)
+        lines.append(f"- **Workstation Focus**: `{active_title}` (Display: {sw}x{sh})")
+    except Exception:
+        pass
+
+    # 3. Workspace Git Status
+    try:
+        git_b = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True, cwd=str(WORKSPACE)).stdout.strip()
+        git_st = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, cwd=str(WORKSPACE)).stdout.strip()
+        diff_count = len(git_st.splitlines()) if git_st else 0
+        lines.append(f"- **Workspace (`Ciel`)**: Branch `{git_b or 'main'}` | {diff_count} modified file(s)")
+    except Exception:
+        pass
+
+    # 4. Neural Engine & Models
+    try:
+        import requests
+        r = requests.get("http://127.0.0.1:11434/api/tags", timeout=1)
+        if r.status_code == 200:
+            m_count = len(r.json().get("models", []))
+            lines.append(f"- **Neural Engine (Ollama)**: Online ({m_count} local models available)")
+        else:
+            lines.append("- **Neural Engine (Ollama)**: Standby")
+    except Exception:
+        lines.append("- **Neural Engine (Ollama)**: Standby")
+
+    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    lines.append(f"- **Wisdom Core**: All 54 automation tools primed. Standing by for Master's directives.")
+    lines.append(f"\n*Telemetry captured at {now_str}*")
+    record_authority_audit("executive_briefing", ToolRiskLevel.READ_ONLY, "EXECUTED", "Generated executive briefing")
+    return "\n".join(lines)
+
 def tool_calculate(expression: str) -> str:
     """Evaluate a mathematical expression safely via AST (arithmetic, sqrt, log, sin, cos, etc.)."""
     expr = (expression or "").strip().replace("^", "**")
@@ -3405,6 +3464,14 @@ def tool_git_operation(subcommand: str = "status", args: str = "", cwd: str = ".
         return f"[GIT ERROR] Git operation failed: {e}"
 
 TOOLS = {
+    "executive_briefing": {
+        "fn": tool_executive_briefing,
+        "description": "Generate an executive workstation briefing covering CPU/RAM telemetry, active window focus, Git workspace, and AI readiness. No arguments required.",
+        "risk_level": ToolRiskLevel.READ_ONLY,
+        "requires_permission": False,
+        "timeout_seconds": 10,
+        "allowed_arguments": {},
+    },
     "calculate": {
         "fn": tool_calculate,
         "description": "Evaluate mathematical expressions accurately and safely using AST (arithmetic, sqrt, log, sin, cos, pow, etc). Args: expression",
@@ -3992,6 +4059,7 @@ def parse_and_execute_tool_call(response_text: str, user_text: str = ""):
 
         # Common model alias normalization to make execution bulletproof
         TOOL_NAME_ALIASES = {
+            "briefing": "executive_briefing", "daily_briefing": "executive_briefing", "status_report": "executive_briefing",
             "calc": "calculate", "math": "calculate", "evaluate": "calculate",
             "patch": "apply_patch", "diff": "apply_patch",
             "pdf": "read_pdf", "pdf_extract": "read_pdf", "extract_pdf": "read_pdf",
@@ -4236,6 +4304,15 @@ def _handle_direct_command_inner(user_text: str) -> tuple[bool, str]:
             except Exception:
                 pass
         res = tool_generate_primitive_art(image_path=img_target or "screenshot", num_shapes=60, mode="triangle")
+        return True, res
+
+    # 0.07 Executive Daily Briefing Direct Execution
+    if clean in [
+        "briefing", "daily briefing", "morning briefing", "ciel status", "status report",
+        "summarize my active tasks and check workstation system telemetry", "workstation status",
+        "executive briefing", "status", "system overview"
+    ]:
+        res = tool_executive_briefing()
         return True, res
 
     # 0.08 System Telemetry & Performance Direct Execution
