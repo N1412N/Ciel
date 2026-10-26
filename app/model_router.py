@@ -248,7 +248,11 @@ class ModelRouter:
 
         return "qwen2.5-coder:1.5b", "Fast dialogue & desktop query", "1.5B Speed Core (Assistant)"
 
-    def route_task(self, prompt: str, requested_model: Optional[str] = None) -> RouteDecision:
+    def route_task(self, prompt: str, *args, requested_model: Optional[str] = None, **kwargs) -> RouteDecision:
+        if requested_model is None and args:
+            candidate = args[0]
+            if isinstance(candidate, str) and (self.is_model_installed(candidate) or candidate in ("ciel-auto", "auto")):
+                requested_model = candidate
         provider, model_name, api_key_or_url, base_url = brain_manager.get_effective_provider()
 
         # Cloud API Route

@@ -2448,7 +2448,7 @@ def api_route_model():
     prompt = data.get("prompt", "")
     code = data.get("code", "")
     req_model = data.get("model")
-    decision = model_router.route_task(prompt, code, requested_model=req_model)
+    decision = model_router.route_task(prompt, requested_model=req_model)
     return jsonify({"status": "success", "decision": decision.to_dict()})
 
 
