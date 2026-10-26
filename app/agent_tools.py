@@ -3106,7 +3106,361 @@ def tool_analyze_screen(prompt: str = "Analyze what is happening on my screen, i
     except Exception as e:
         return f"[SCREEN ERROR] Failed to analyze screen: {e}"
 
+
+
+# ─── BATTLE-TESTED OPENJARVIS COGNITIVE TOOLS ────────────────────────────────
+import ast
+import math
+import operator
+import sqlite3
+from typing import Any, List, Optional, Tuple, Dict
+
+_BINOPS = {
+    ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+    ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod, ast.Pow: operator.pow,
+}
+_UNARYOPS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+_MATH_FUNCS = {
+    "abs": abs, "round": round, "min": min, "max": max, "sqrt": math.sqrt,
+    "log": math.log, "ln": math.log, "log10": math.log10, "log2": math.log2,
+    "sin": math.sin, "cos": math.cos, "tan": math.tan, "pi": math.pi, "e": math.e,
+    "ceil": math.ceil, "floor": math.floor,
+}
+
+def _safe_eval_node(node: ast.AST) -> Any:
+    if isinstance(node, ast.Expression):
+        return _safe_eval_node(node.body)
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, (int, float, complex)):
+            return node.value
+        raise ValueError(f"Unsupported constant: {type(node.value).__name__}")
+    if isinstance(node, ast.BinOp):
+        op_type = type(node.op)
+        if op_type not in _BINOPS:
+            raise ValueError(f"Unsupported operator: {op_type.__name__}")
+        return _BINOPS[op_type](_safe_eval_node(node.left), _safe_eval_node(node.right))
+    if isinstance(node, ast.UnaryOp):
+        op_type = type(node.op)
+        if op_type not in _UNARYOPS:
+            raise ValueError(f"Unsupported unary operator: {op_type.__name__}")
+        return _UNARYOPS[op_type](_safe_eval_node(node.operand))
+    if isinstance(node, ast.Call):
+        if not isinstance(node.func, ast.Name):
+            raise ValueError("Only simple function calls allowed")
+        fname = node.func.id
+        if fname not in _MATH_FUNCS:
+            raise ValueError(f"Unknown function: {fname}")
+        return _MATH_FUNCS[fname](*[_safe_eval_node(a) for a in node.args])
+    if isinstance(node, ast.Name):
+        if node.id in _MATH_FUNCS:
+            val = _MATH_FUNCS[node.id]
+            if isinstance(val, (int, float)):
+                return val
+        raise ValueError(f"Unknown constant: {node.id}")
+    raise ValueError(f"Unsupported expression: {type(node).__name__}")
+
+def tool_calculate(expression: str) -> str:
+    """Evaluate a mathematical expression safely via AST (arithmetic, sqrt, log, sin, cos, etc.)."""
+    expr = (expression or "").strip().replace("^", "**")
+    if not expr:
+        return "[ERROR] No expression provided."
+    try:
+        tree = ast.parse(expr, mode="eval")
+        res = _safe_eval_node(tree.body)
+        record_authority_audit("calculate", ToolRiskLevel.READ_ONLY, "EXECUTED", f"Computed: {expression[:40]}")
+        return f"### [CALCULATION RESULT]\n`{expression}` = **{res}**"
+    except ZeroDivisionError:
+        return "[ERROR] Division by zero."
+    except Exception as e:
+        return f"[ERROR] Calculation error: {e}"
+
+def tool_read_pdf(file_path: str, pages: str = "", max_chars: int = 50000) -> str:
+    """Extract structured text content from PDF documents with optional page range."""
+    path = Path(file_path)
+    if not path.is_file() or path.suffix.lower() != ".pdf":
+        return f"[ERROR] File is not a valid PDF: '{file_path}'"
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(str(path))
+        total = len(reader.pages)
+        if pages:
+            indices = []
+            for part in str(pages).split(","):
+                part = part.strip()
+                if "-" in part:
+                    s, e = part.split("-", 1)
+                    indices.extend(range(max(1, int(s)) - 1, min(total, int(e))))
+                elif part.isdigit():
+                    p = int(part)
+                    if 1 <= p <= total:
+                        indices.append(p - 1)
+            target_pages = sorted(set(indices))
+        else:
+            target_pages = list(range(total))
+        
+        extracted = []
+        for idx in target_pages:
+            if idx < total:
+                t = reader.pages[idx].extract_text() or ""
+                extracted.append(f"--- Page {idx+1} ---\n{t.strip()}")
+        full_text = "\n\n".join(extracted)
+        if len(full_text) > max_chars:
+            full_text = full_text[:max_chars] + "\n\n[Content truncated...]"
+        record_authority_audit("read_pdf", ToolRiskLevel.READ_ONLY, "EXECUTED", f"Read PDF: {path.name} ({len(target_pages)} pages)")
+        return f"### [PDF DOCUMENT] `{path.name}` (Pages: {len(target_pages)}/{total})\n\n{full_text or '[No text extracted]'}"
+    except Exception as e:
+        return f"[ERROR] Failed to read PDF: {e}"
+
+_HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+def _parse_patch(patch_text: str):
+    lines = patch_text.splitlines(keepends=True)
+    target_path = None
+    hunks = []
+    current_hunk = None
+    for raw in lines:
+        line = raw.rstrip("\n\r")
+        if line.startswith("+++ "):
+            p = line[4:].strip()
+            if p.startswith("b/"): p = p[2:]
+            if p != "/dev/null": target_path = p
+            continue
+        if line.startswith("--- "): continue
+        m = _HUNK_HEADER_RE.match(line)
+        if m:
+            current_hunk = {
+                "old_start": int(m.group(1)),
+                "old_count": int(m.group(2)) if m.group(2) else 1,
+                "new_start": int(m.group(3)),
+                "new_count": int(m.group(4)) if m.group(4) else 1,
+                "lines": []
+            }
+            hunks.append(current_hunk)
+            continue
+        if current_hunk is not None:
+            if line.startswith((" ", "+", "-")):
+                current_hunk["lines"].append(line)
+            elif line == "":
+                current_hunk["lines"].append(" ")
+    return target_path, hunks
+
+def tool_apply_patch(patch_text: str, file_path: str = "") -> str:
+    """Apply a unified diff patch to a file atomically with automatic .bak backup."""
+    parsed_path, hunks = _parse_patch(patch_text)
+    tgt = file_path or parsed_path
+    if not tgt:
+        return "[ERROR] No target file found in patch header and none provided."
+    p = Path(tgt)
+    if not p.is_file():
+        return f"[ERROR] Target file does not exist: '{tgt}'"
+    orig_lines = p.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+    offset = 0
+    for idx, h in enumerate(hunks):
+        pos = h["old_start"] - 1 + offset
+        check_pos = pos
+        new_lines = []
+        removals = 0
+        insertions = 0
+        for dl in h["lines"]:
+            tag = dl[0]
+            content = dl[1:]
+            if tag == " ":
+                if check_pos >= len(orig_lines):
+                    return f"[ERROR] Hunk {idx+1}: Context line beyond EOF (line {check_pos+1})"
+                if orig_lines[check_pos].rstrip("\n\r") != content:
+                    return f"[ERROR] Hunk {idx+1}: Context mismatch at line {check_pos+1}. Expected '{content}', found '{orig_lines[check_pos].rstrip()}'"
+                new_lines.append(orig_lines[check_pos])
+                check_pos += 1
+            elif tag == "-":
+                if check_pos >= len(orig_lines):
+                    return f"[ERROR] Hunk {idx+1}: Removal line beyond EOF (line {check_pos+1})"
+                if orig_lines[check_pos].rstrip("\n\r") != content:
+                    return f"[ERROR] Hunk {idx+1}: Removal mismatch at line {check_pos+1}. Expected '{content}', found '{orig_lines[check_pos].rstrip()}'"
+                check_pos += 1
+                removals += 1
+            elif tag == "+":
+                new_lines.append(content + "\n")
+                insertions += 1
+        orig_lines[pos:check_pos] = new_lines
+        offset += (insertions - removals)
+    
+    shutil.copyfile(str(p), str(p) + ".bak")
+    p.write_text("".join(orig_lines), encoding="utf-8")
+    record_authority_audit("apply_patch", ToolRiskLevel.REVERSIBLE_WRITE, "EXECUTED", f"Patched: {p.name} ({len(hunks)} hunks)")
+    return f"### [PATCH APPLIED]\n- **Target**: `{p.resolve()}`\n- **Hunks Applied**: {len(hunks)}\n- **Backup**: `{p.name}.bak`"
+
+def tool_get_weather(location: str = "Tokyo", units: str = "metric") -> str:
+    """Get real-time weather conditions and forecast for any global city or location."""
+    import requests
+    loc = (location or "Tokyo").strip()
+    try:
+        geo = requests.get(f"https://geocoding-api.open-meteo.com/v1/search?name={loc}&count=1", timeout=6).json()
+        results = geo.get("results")
+        if not results:
+            return f"[WEATHER ERROR] Could not find location '{loc}'."
+        place = results[0]
+        lat, lon = place["latitude"], place["longitude"]
+        city_name = place.get("name", loc)
+        country = place.get("country", "")
+        
+        url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&timezone=auto"
+        wdata = requests.get(url, timeout=6).json()
+        curr = wdata.get("current", {})
+        temp = curr.get("temperature_2m", "N/A")
+        feel = curr.get("apparent_temperature", "N/A")
+        humid = curr.get("relative_humidity_2m", "N/A")
+        wind = curr.get("wind_speed_10m", "N/A")
+        wcode = curr.get("weather_code", 0)
+        
+        conditions = {
+            0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
+            45: "Foggy", 48: "Depositing rime fog", 51: "Light drizzle",
+            61: "Slight rain", 63: "Moderate rain", 65: "Heavy rain",
+            71: "Slight snow", 73: "Moderate snow", 75: "Heavy snow",
+            95: "Thunderstorm"
+        }
+        cond_str = conditions.get(wcode, "Fair / Variable")
+        record_authority_audit("get_weather", ToolRiskLevel.READ_ONLY, "EXECUTED", f"Weather checked: {city_name}")
+        return (
+            f"### [WEATHER REPORT] {city_name}, {country}\n"
+            f"- **Condition**: {cond_str}\n"
+            f"- **Temperature**: {temp}°C (Feels like: {feel}°C)\n"
+            f"- **Humidity**: {humid}%\n"
+            f"- **Wind Speed**: {wind} km/h\n"
+        )
+    except Exception as e:
+        return f"[WEATHER ERROR] Failed to fetch weather: {e}"
+
+def tool_http_request(url: str, method: str = "GET", headers: dict = None, json_body: dict = None, params: dict = None, timeout: int = 15) -> str:
+    """Send an HTTP request to any API endpoint or webhook (GET, POST, PUT, DELETE, PATCH)."""
+    import httpx
+    u = (url or "").strip()
+    m = (method or "GET").upper().strip()
+    if not u.startswith(("http://", "https://")):
+        return f"[ERROR] Invalid URL protocol. URL must start with http:// or https://: '{u}'"
+    if any(h in u.lower() for h in ["169.254.169.254", "metadata.google.internal"]):
+        return "[ERROR] Access to cloud instance metadata services is prohibited."
+    try:
+        with httpx.Client(follow_redirects=True, timeout=timeout) as client:
+            resp = client.request(m, u, headers=headers, json=json_body, params=params)
+            body_text = resp.text
+            if len(body_text) > 40000:
+                body_text = body_text[:40000] + "\n\n...[Response body truncated]"
+            record_authority_audit("http_request", ToolRiskLevel.NETWORK_ACCESS, "EXECUTED", f"{m} {u[:40]} -> {resp.status_code}")
+            return f"### [HTTP RESPONSE] {m} `{u}` -> {resp.status_code} {resp.reason_phrase}\n```json\n{body_text}\n```"
+    except Exception as e:
+        return f"[HTTP ERROR] Request failed: {e}"
+
+def tool_sql_query(database_path: str, query: str, read_only: bool = True) -> str:
+    """Execute SQL queries against a local SQLite database file with safety validation."""
+    p = Path(database_path)
+    if not p.is_file():
+        return f"[ERROR] Database file not found: '{database_path}'"
+    q_clean = query.strip()
+    if read_only:
+        _WRITE_KW = re.compile(r"\b(DROP|DELETE|INSERT|UPDATE|ALTER|CREATE|TRUNCATE)\b", re.I)
+        if _WRITE_KW.search(q_clean):
+            return "[ERROR] Query contains modifying statements while read_only=True. Set read_only=False to allow writes."
+    try:
+        conn = sqlite3.connect(f"file:{p.resolve()}?mode=ro" if read_only else str(p.resolve()), uri=read_only)
+        cur = conn.cursor()
+        cur.execute(q_clean)
+        if cur.description:
+            cols = [d[0] for d in cur.description]
+            rows = cur.fetchall()
+            conn.close()
+            header = "| " + " | ".join(cols) + " |"
+            sep = "| " + " | ".join(["---"] * len(cols)) + " |"
+            data_rows = ["| " + " | ".join(str(v) for v in r) + " |" for r in rows[:50]]
+            tbl = "\n".join([header, sep] + data_rows)
+            record_authority_audit("sql_query", ToolRiskLevel.READ_ONLY, "EXECUTED", f"Queried {p.name} ({len(rows)} rows)")
+            return f"### [SQL QUERY RESULTS] ({len(rows)} rows)\n\n{tbl}"
+        else:
+            conn.commit()
+            changes = conn.total_changes
+            conn.close()
+            record_authority_audit("sql_query", ToolRiskLevel.REVERSIBLE_WRITE, "EXECUTED", f"Executed update on {p.name}")
+            return f"### [SQL STATEMENT EXECUTED]\nChanges made: {changes}"
+    except Exception as e:
+        return f"[SQL ERROR] Query failed: {e}"
+
+def tool_git_operation(subcommand: str = "status", args: str = "", cwd: str = ".") -> str:
+    """Execute structured Git version control operations (status, diff, log, branch, show, add, commit)."""
+    sub = (subcommand or "status").strip().lower()
+    allowed = ["status", "diff", "log", "branch", "show", "add", "commit"]
+    if sub not in allowed:
+        return f"[ERROR] Invalid git subcommand '{sub}'. Allowed: {', '.join(allowed)}"
+    cmd = ["git", sub]
+    if args:
+        cmd.extend(args.strip().split())
+    try:
+        res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
+        out = (res.stdout or res.stderr or "[No output]").strip()
+        if len(out) > 40000:
+            out = out[:40000] + "\n...[Git output truncated]"
+        record_authority_audit("git_operation", ToolRiskLevel.REVERSIBLE_WRITE, "EXECUTED", f"git {sub}")
+        return f"### [GIT OUTPUT] `{sub}`\n```\n{out}\n```"
+    except Exception as e:
+        return f"[GIT ERROR] Git operation failed: {e}"
+
 TOOLS = {
+    "calculate": {
+        "fn": tool_calculate,
+        "description": "Evaluate mathematical expressions accurately and safely using AST (arithmetic, sqrt, log, sin, cos, pow, etc). Args: expression",
+        "risk_level": ToolRiskLevel.READ_ONLY,
+        "requires_permission": False,
+        "timeout_seconds": 5,
+        "allowed_arguments": {"expression": (str,)},
+    },
+    "apply_patch": {
+        "fn": tool_apply_patch,
+        "description": "Apply a unified diff patch to a file atomically with automatic .bak backup. Args: patch_text, file_path (optional)",
+        "risk_level": ToolRiskLevel.REVERSIBLE_WRITE,
+        "requires_permission": True,
+        "timeout_seconds": 15,
+        "allowed_arguments": {"patch_text": (str,), "file_path": (str, type(None))},
+    },
+    "read_pdf": {
+        "fn": tool_read_pdf,
+        "description": "Extract text and structured content from PDF documents with optional page range. Args: file_path, pages (e.g. '1-5', '3,7'), max_chars",
+        "risk_level": ToolRiskLevel.READ_ONLY,
+        "requires_permission": True,
+        "timeout_seconds": 20,
+        "allowed_arguments": {"file_path": (str,), "pages": (str, type(None)), "max_chars": (int, type(None))},
+    },
+    "get_weather": {
+        "fn": tool_get_weather,
+        "description": "Get real-time weather conditions and forecasts for any location. Args: location, units",
+        "risk_level": ToolRiskLevel.READ_ONLY,
+        "requires_permission": False,
+        "timeout_seconds": 10,
+        "allowed_arguments": {"location": (str,), "units": (str, type(None))},
+    },
+    "http_request": {
+        "fn": tool_http_request,
+        "description": "Send an HTTP request to any API endpoint or webhook (GET, POST, PUT, DELETE, PATCH). Includes SSRF protection. Args: url, method, headers, json_body, params, timeout",
+        "risk_level": ToolRiskLevel.NETWORK_ACCESS,
+        "requires_permission": True,
+        "timeout_seconds": 25,
+        "allowed_arguments": {"url": (str,), "method": (str, type(None)), "headers": (dict, type(None)), "json_body": (dict, type(None)), "params": (dict, type(None)), "timeout": (int, type(None))},
+    },
+    "sql_query": {
+        "fn": tool_sql_query,
+        "description": "Execute SQL queries against a SQLite database (.db, .sqlite) and format results as a table. Args: database_path, query, read_only",
+        "risk_level": ToolRiskLevel.READ_ONLY,
+        "requires_permission": True,
+        "timeout_seconds": 15,
+        "allowed_arguments": {"database_path": (str,), "query": (str,), "read_only": (bool, type(None))},
+    },
+    "git_operation": {
+        "fn": tool_git_operation,
+        "description": "Execute structured Git version control operations (status, diff, log, branch, show, add, commit). Args: subcommand, args, cwd",
+        "risk_level": ToolRiskLevel.REVERSIBLE_WRITE,
+        "requires_permission": True,
+        "timeout_seconds": 20,
+        "allowed_arguments": {"subcommand": (str,), "args": (str, type(None)), "cwd": (str, type(None))},
+    },
     "remember_fact": {
         "fn": tool_remember_fact,
         "desc": "Store a persistent fact, preference, or setting in long-term memory. Args: fact, category"
@@ -3638,6 +3992,13 @@ def parse_and_execute_tool_call(response_text: str, user_text: str = ""):
 
         # Common model alias normalization to make execution bulletproof
         TOOL_NAME_ALIASES = {
+            "calc": "calculate", "math": "calculate", "evaluate": "calculate",
+            "patch": "apply_patch", "diff": "apply_patch",
+            "pdf": "read_pdf", "pdf_extract": "read_pdf", "extract_pdf": "read_pdf",
+            "weather": "get_weather", "forecast": "get_weather",
+            "http": "http_request", "api": "http_request", "curl": "http_request", "request": "http_request",
+            "sql": "sql_query", "sqlite": "sql_query", "db": "sql_query", "database": "sql_query",
+            "git": "git_operation",
             "cmd": "run_command", "powershell": "run_command", "terminal": "run_command",
             "bash": "run_command", "exec": "run_command", "execute": "run_command",
             "shell": "run_command", "command": "run_command",
@@ -3662,6 +4023,13 @@ def parse_and_execute_tool_call(response_text: str, user_text: str = ""):
 
         # Standardize common LLM parameter aliases to avoid spurious tool argument rejections
         ALIAS_MAP = {
+            "calculate": {"expr": "expression", "math": "expression", "query": "expression", "input": "expression"},
+            "apply_patch": {"patch": "patch_text", "diff": "patch_text", "path": "file_path", "target_file": "file_path", "file": "file_path"},
+            "read_pdf": {"path": "file_path", "filepath": "file_path", "file": "file_path"},
+            "get_weather": {"city": "location", "place": "location", "query": "location", "target": "location"},
+            "http_request": {"endpoint": "url", "uri": "url", "data": "json_body", "body": "json_body"},
+            "sql_query": {"db": "database_path", "db_path": "database_path", "sql": "query", "database": "database_path"},
+            "git_operation": {"command": "subcommand", "action": "subcommand", "op": "subcommand"},
             "browse_web": {"prompt": "task", "query": "task", "instruction": "task", "url": "task", "goal": "task"},
             "browse_web_autonomous": {"prompt": "task", "query": "task", "instruction": "task", "url": "task", "goal": "task"},
             "open_application": {"app_name": "target", "app": "target", "application": "target", "name": "target", "url": "target", "path": "target", "target_app": "target"},
