@@ -1337,11 +1337,11 @@ def api_chat():
     data        = request.json or {}
     messages    = data.get("messages", [])
     model_req   = data.get("model", "auto")
-    agent_mode  = bool(data.get("agent_mode", False))
+    agent_mode  = bool(data.get("agent_mode", True))
     is_ndjson = (
         request.headers.get("Accept") == "application/x-ndjson"
         or data.get("format") == "ollama"
-        or (data.get("stream") is True and "text/event-stream" not in request.headers.get("Accept", "") and not agent_mode)
+        or (data.get("stream") is True and "text/event-stream" not in request.headers.get("Accept", "") and "agent_mode" not in data)
     )
 
     user_last = ""
@@ -1352,12 +1352,7 @@ def api_chat():
 
     # 1. Direct System Command Interceptor (Instant App Launch / Music execution)
     import agent_tools
-    import importlib
-    try:
-        importlib.reload(agent_tools)
-        agent_tools.set_permission_callback(permission_callback)
-    except Exception:
-        pass
+    agent_tools.set_permission_callback(permission_callback)
     try:
         is_direct, direct_resp = agent_tools.handle_direct_command(user_last)
         if is_direct:
@@ -2447,7 +2442,6 @@ def api_ollama_start():
 def api_route_model():
     data = _json_object()
     prompt = data.get("prompt", "")
-    code = data.get("code", "")
     req_model = data.get("model")
     decision = model_router.route_task(prompt, requested_model=req_model)
     return jsonify({"status": "success", "decision": decision.to_dict()})

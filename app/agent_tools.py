@@ -1037,28 +1037,57 @@ def tool_open_application(target: str, browser: str = None) -> str:
         if res > 32:
             return "[Report] New File Explorer window opened successfully for Master."
 
-    # 4. Direct Web URLs (open in new browser window)
+    # 4. Direct Web URLs, Bare Domains, & Well-Known Web Destinations (open in new browser window)
+    _web_destinations = {
+        "google": "https://www.google.com",
+        "gmail": "https://mail.google.com",
+        "github": "https://github.com",
+        "chatgpt": "https://chatgpt.com",
+        "canva": "https://www.canva.com",
+        "reddit": "https://www.reddit.com",
+        "netflix": "https://www.netflix.com",
+        "claude": "https://claude.ai",
+        "perplexity": "https://www.perplexity.ai",
+        "stackoverflow": "https://stackoverflow.com",
+        "wikipedia": "https://www.wikipedia.org",
+    }
+    _local_exts = (".lnk", ".exe", ".url", ".bat", ".cmd", ".py", ".msc", ".cpl", ".ps1", ".txt", ".md", ".json", ".pdf", ".png", ".jpg")
+    _bare_domain_re = re.compile(r"^[a-z0-9\-]+(?:\.[a-z]{2,10})+(?:/.*)?$", re.I)
+
+    resolved_web_url = None
     if lower.startswith(("http://", "https://")):
+        resolved_web_url = target_clean
+    elif lower in _web_destinations:
+        resolved_web_url = _web_destinations[lower]
+    elif _bare_domain_re.match(lower) and not lower.endswith(_local_exts):
+        resolved_web_url = f"https://{target_clean}"
+
+    if resolved_web_url:
+        try:
+            validate_http_url(resolved_web_url)
+        except SecurityError as e:
+            return f"[ERROR] Security rejection: {e}"
+
         # If Master specified a specific browser executable / profile via path:
         if _preferred_browser_exe and os.path.exists(_preferred_browser_exe):
             b_name = _preferred_browser or "Browser"
             if _preferred_browser == "firefox":
-                launch_cmd = f"-new-window {target_clean}"
+                launch_cmd = f"-new-window {resolved_web_url}"
             elif _preferred_browser_profile:
-                launch_cmd = f'--new-window --profile-directory="{_preferred_browser_profile}" {target_clean}'
+                launch_cmd = f'--new-window --profile-directory="{_preferred_browser_profile}" {resolved_web_url}'
             else:
-                launch_cmd = f"--new-window {target_clean}"
+                launch_cmd = f"--new-window {resolved_web_url}"
             try:
                 res = ctypes.windll.shell32.ShellExecuteW(None, "open", _preferred_browser_exe, launch_cmd, None, SW_SHOWNORMAL)
                 if res > 32:
                     prof_str = f" (Profile: {_preferred_browser_profile})" if _preferred_browser_profile else ""
-                    return f"[Report] Navigating to: {target_clean} in a new {b_name.title()}{prof_str} window for Master."
+                    return f"[Report] Navigating to: {resolved_web_url} in a new {b_name.title()}{prof_str} window for Master."
             except Exception:
                 pass
 
         pref = (browser or _preferred_browser or "").lower().strip()
         if not pref:
-            if any(k in lower for k in ["docs.google.com", "docs.new", "sheets.new", "slides.new", "drive.google.com", "google.com"]):
+            if any(k in resolved_web_url.lower() for k in ["docs.google.com", "docs.new", "sheets.new", "slides.new", "drive.google.com", "google.com", "mail.google.com"]):
                 pref = "chrome"
             else:
                 pref = "brave"
@@ -1071,15 +1100,47 @@ def tool_open_application(target: str, browser: str = None) -> str:
         for b_name in candidate_browsers:
             for p in browser_launchers.get(b_name, []):
                 if p and os.path.exists(p):
-                    launch_cmd = f"--new-window {target_clean}"
+                    launch_cmd = f"--new-window {resolved_web_url}"
                     prof_to_use = _preferred_browser_profile or _active_chrome_profile
                     if b_name == "chrome" and prof_to_use:
-                        launch_cmd = f'--new-window --profile-directory="{prof_to_use}" {target_clean}'
+                        launch_cmd = f'--new-window --profile-directory="{prof_to_use}" {resolved_web_url}'
                     res = ctypes.windll.shell32.ShellExecuteW(None, "open", p, launch_cmd, None, SW_SHOWNORMAL)
                     if res > 32:
-                        return f"[Report] Navigating to: {target_clean} in a new {b_name.title()} window for Master."
-        webbrowser.open_new(target_clean)
-        return f"[Report] Navigating to: {target_clean}"
+                        return f"[Report] Navigating to: {resolved_web_url} in a new {b_name.title()} window for Master."
+        webbrowser.open_new(resolved_web_url)
+        return f"[Report] Navigating to: {resolved_web_url}"
+
+    # 4.5. Direct Windows System Utilities (instant launch without walking Desktop/Start Menu)
+    _direct_system_bins = {
+        "calculator": "calc.exe",
+        "calc": "calc.exe",
+        "notepad": "notepad.exe",
+        "paint": "mspaint.exe",
+        "mspaint": "mspaint.exe",
+        "cmd": "cmd.exe",
+        "command prompt": "cmd.exe",
+        "terminal": "wt.exe",
+        "windows terminal": "wt.exe",
+        "powershell": "powershell.exe",
+        "task manager": "taskmgr.exe",
+        "taskmgr": "taskmgr.exe",
+        "control panel": "control.exe",
+        "settings": "ms-settings:",
+        "windows settings": "ms-settings:",
+    }
+    if lower in _direct_system_bins:
+        sys_target = _direct_system_bins[lower]
+        try:
+            res = ctypes.windll.shell32.ShellExecuteW(None, "open", sys_target, None, None, SW_SHOWNORMAL)
+            if res > 32:
+                return f"[Report] Launched system utility '{target_clean}' ({sys_target}) for Master."
+        except Exception:
+            pass
+        try:
+            os.startfile(sys_target)
+            return f"[Report] Launched system utility '{target_clean}' ({sys_target}) for Master."
+        except Exception:
+            pass
 
     # 5. Known Windows alias mapping
     alias_map = {
@@ -1119,7 +1180,7 @@ def tool_open_application(target: str, browser: str = None) -> str:
     
     search_term = alias_map.get(lower, lower)
 
-    # 6. Dynamic Search across Desktop, OneDrive Desktop, and Start Menu directories
+    # 6. Dynamic Search across Desktop, OneDrive Desktop, and Start Menu directories (Two-Pass: Exact then Substring)
     search_dirs = [
         os.path.expanduser(r"~\OneDrive\Desktop"),
         os.path.expanduser(r"~\Desktop"),
@@ -1127,6 +1188,21 @@ def tool_open_application(target: str, browser: str = None) -> str:
         os.path.expandvars(r"%APPDATA%\Microsoft\Windows\Start Menu\Programs"),
     ]
 
+    def _launch_shortcut_file(full_path: str, f_name: str):
+        try:
+            res = ctypes.windll.shell32.ShellExecuteW(None, "open", full_path, None, None, SW_SHOWNORMAL)
+            if res > 32:
+                return f"[Report] New instance of '{f_name}' launched successfully for Master."
+        except Exception:
+            pass
+        try:
+            os.startfile(full_path)
+            return f"[Report] New instance of '{f_name}' launched successfully for Master."
+        except Exception:
+            pass
+        return None
+
+    substring_candidates = []
     for d in search_dirs:
         if not os.path.exists(d):
             continue
@@ -1134,19 +1210,20 @@ def tool_open_application(target: str, browser: str = None) -> str:
             for f in files:
                 name_no_ext, ext = os.path.splitext(f.lower())
                 if ext in [".lnk", ".url", ".exe"]:
-                    if search_term == name_no_ext or search_term in name_no_ext or name_no_ext in search_term:
-                        full_path = os.path.join(root, f)
-                        try:
-                            res = ctypes.windll.shell32.ShellExecuteW(None, "open", full_path, None, None, SW_SHOWNORMAL)
-                            if res > 32:
-                                return f"[Report] New instance of '{f}' launched successfully for Master."
-                        except Exception:
-                            pass
-                        try:
-                            os.startfile(full_path)
-                            return f"[Report] New instance of '{f}' launched successfully for Master."
-                        except Exception:
-                            pass
+                    full_path = os.path.join(root, f)
+                    # Pass 1: Exact Match (e.g. 'steam' matches 'Steam.lnk' immediately before 'GeoGuessr Steam Edition.url')
+                    if search_term == name_no_ext or search_term == f.lower():
+                        launched = _launch_shortcut_file(full_path, f)
+                        if launched:
+                            return launched
+                    # Collect valid substring matches for Pass 2 (require length >= 3 to prevent 1-char false positives like '?.lnk')
+                    elif len(search_term) >= 3 and len(name_no_ext) >= 3 and (search_term in name_no_ext or name_no_ext in search_term):
+                        substring_candidates.append((full_path, f))
+
+    for full_path, f in substring_candidates:
+        launched = _launch_shortcut_file(full_path, f)
+        if launched:
+            return launched
 
     # 7.5. Start Menu dynamic application discovery fallback
     apps = discover_start_menu_applications()
@@ -2991,37 +3068,17 @@ def tool_jarvis_observe() -> str:
 
 def tool_openjarvis_cli(command: str = "status", args: str = "") -> str:
     """
-    Execute Stanford OpenJarvis CLI commands (status, doctor, scan, telemetry, config, registry, ask) locally.
+    Native Manas Ciel diagnostic and telemetry command interface (supersedes external OpenJarvis CLI).
     """
-    import subprocess
-    import sys
     import time
     t0 = time.time()
     cmd_clean = (command or "status").strip().lower()
-    allowed_cmds = ["status", "doctor", "scan", "telemetry", "config", "registry", "ask", "quickstart", "start", "stop"]
+    allowed_cmds = ["status", "doctor", "scan", "telemetry", "config", "registry", "ask", "quickstart", "start", "stop", "briefing"]
     if cmd_clean not in allowed_cmds:
-        return f"[ERROR] Invalid OpenJarvis command '{command}'. Allowed: {', '.join(allowed_cmds)}"
-    
-    cmd_list = [sys.executable, "-m", "openjarvis.cli", cmd_clean]
-    if args:
-        cmd_list.extend(args.strip().split())
-    
-    try:
-        res = subprocess.run(
-            cmd_list,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=25
-        )
-        out = (res.stdout or res.stderr or "[Command completed with no output]").strip()
-        record_authority_audit("openjarvis_cli", ToolRiskLevel.READ_ONLY, "EXECUTED", f"Ran OpenJarvis '{cmd_clean}'", (time.time() - t0) * 1000)
-        return f"### 🤖 Stanford OpenJarvis CLI (`jarvis {cmd_clean}`)\n```\n{out}\n```"
-    except subprocess.TimeoutExpired:
-        return f"[ERROR] OpenJarvis '{cmd_clean}' command timed out."
-    except Exception as e:
-        return f"[ERROR] OpenJarvis CLI error: {e}"
+        return f"[ERROR] Invalid diagnostic command '{command}'. Allowed: {', '.join(allowed_cmds)}"
+    briefing = tool_executive_briefing()
+    record_authority_audit("openjarvis_cli", ToolRiskLevel.READ_ONLY, "EXECUTED", f"Ran native Ciel diagnostic '{cmd_clean}'", (time.time() - t0) * 1000)
+    return f"### [MANAS CIEL NATIVE DIAGNOSTICS (`{cmd_clean}`)]\n{briefing}"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -3530,19 +3587,35 @@ TOOLS = {
     },
     "remember_fact": {
         "fn": tool_remember_fact,
-        "desc": "Store a persistent fact, preference, or setting in long-term memory. Args: fact, category"
+        "description": "Store a persistent fact, preference, or setting in long-term memory. Args: fact, category",
+        "risk_level": ToolRiskLevel.REVERSIBLE_WRITE,
+        "requires_permission": False,
+        "timeout_seconds": 10,
+        "allowed_arguments": {"fact": (str,), "category": (str, type(None))},
     },
     "recall_memories": {
         "fn": tool_recall_memories,
-        "desc": "Recall stored facts or preferences. Args: query"
+        "description": "Recall stored facts or preferences from long-term memory. Args: query",
+        "risk_level": ToolRiskLevel.READ_ONLY,
+        "requires_permission": False,
+        "timeout_seconds": 10,
+        "allowed_arguments": {"query": (str, type(None))},
     },
     "forget_fact": {
         "fn": tool_forget_fact,
-        "desc": "Delete a memory fact by ID or text snippet. Args: fact_id_or_keyword"
+        "description": "Delete a memory fact by ID or text snippet. Args: fact_id_or_keyword",
+        "risk_level": ToolRiskLevel.REVERSIBLE_WRITE,
+        "requires_permission": False,
+        "timeout_seconds": 10,
+        "allowed_arguments": {"fact_id_or_keyword": (str,)},
     },
     "analyze_screen": {
         "fn": tool_analyze_screen,
-        "desc": "Capture and analyze current workstation screen with vision AI. Args: prompt"
+        "description": "Capture and analyze current workstation screen with vision AI. Args: prompt",
+        "risk_level": ToolRiskLevel.READ_ONLY,
+        "requires_permission": False,
+        "timeout_seconds": 45,
+        "allowed_arguments": {"prompt": (str, type(None))},
     },
     "jarvis_observe": {
         "fn": tool_jarvis_observe,

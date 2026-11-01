@@ -123,19 +123,19 @@ class TestDesktopOperatorTools(unittest.TestCase):
         call_valid = '```tool\n{"tool": "search_user_files", "args": {"query": "notes", "max_results": 10}}\n```'
         results = list(parse_and_execute_tool_call(call_valid))
         self.assertTrue(results)
-        self.assertTrue(results[0][1], "Tool should be marked as called")
+        self.assertTrue(results[0][3], "Tool should be marked as called")
 
         # Type mismatch for search query (int instead of str)
         call_invalid_type = '```tool\n{"tool": "search_user_files", "args": {"query": 12345}}\n```'
         results = list(parse_and_execute_tool_call(call_invalid_type))
         self.assertTrue(results)
-        self.assertIn("Invalid argument type for 'query'", results[0][0])
+        self.assertIn("Invalid argument type for 'query'", results[0][2])
 
         # Unexpected extra argument
         call_extra = '```tool\n{"tool": "get_screen_size", "args": {"extra_arg": "injected"}}\n```'
         results = list(parse_and_execute_tool_call(call_extra))
         self.assertTrue(results)
-        self.assertIn("Unexpected arguments for tool 'get_screen_size'", results[0][0])
+        self.assertIn("Unexpected arguments for tool 'get_screen_size'", results[0][2])
 
 
 class TestOllamaCompatibilityBridge(unittest.TestCase):

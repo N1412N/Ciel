@@ -225,28 +225,38 @@ class ModelRouter:
         installed = self.get_installed_models()
         return clean in installed or f"{clean}:latest" in installed
 
-    def classify_local_task(self, prompt: str) -> Tuple[str, str, str]:
-        text = (prompt or "").strip().lower()
+    def classify_task(self, prompt: str, code: str = "") -> Tuple[str, str, str]:
+        text = f"{prompt or ''} {code or ''}".strip().lower()
 
         deep_keywords = [
             "think deeply", "step by step proof", "complex reasoning",
-            "mathematical proof", "deep analysis", "prove that", "derive"
+            "mathematical proof", "deep analysis", "prove that", "derive",
+            "prove ", "theorem", "formal proof"
         ]
         if any(k in text for k in deep_keywords):
             return "qwen3:latest", "Deep reasoning", "Qwen 3 (Reasoning Engine)"
 
-        automation_signals = [
+        automation_and_coding_signals = [
             "powershell", "execute", "run command", "terminal", "script", "cmd",
             "automate", "workflow", "organize", "search", "find file", "process",
-            "browse", "click", "mouse", "keyboard", "system info", "download"
+            "browse", "click", "mouse", "keyboard", "system info", "download",
+            "build ", "fastapi", "backend", "frontend", "refactor", "debug",
+            "implement", "function", "class ", "def ", "api", "database", "sql",
+            "python", "javascript", "typescript", "architecture", "algorithm",
+            "explain", "analyze", "compare", "design"
         ]
-        has_automation = any(s in text for s in automation_signals) or (
-            len(text.split()) > 15 and any(w in text for w in ["file", "directory", "folder", "command", "task"])
+        has_complex_signal = (
+            bool(code and code.strip())
+            or any(s in text for s in automation_and_coding_signals)
+            or len(text.split()) > 10
         )
-        if has_automation:
-            return "qwen2.5-coder:7b", "Autonomous intelligence & automation", "7B Core (Automation Engine)"
+        if has_complex_signal:
+            return config.ollama.default_model, "Autonomous intelligence & engineering", "7B Core (Primary Engine)"
 
         return "qwen2.5-coder:1.5b", "Fast dialogue & desktop query", "1.5B Speed Core (Assistant)"
+
+    def classify_local_task(self, prompt: str) -> Tuple[str, str, str]:
+        return self.classify_task(prompt)
 
     def route_task(self, prompt: str, *args, requested_model: Optional[str] = None, **kwargs) -> RouteDecision:
         if requested_model is None and args:

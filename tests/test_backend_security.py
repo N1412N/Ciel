@@ -42,7 +42,7 @@ class BackendSecurityTests(unittest.TestCase):
             '```tool\n{"tool":"get_clipboard","args":[]}\n```', ""
         ))
         self.assertTrue(result)
-        self.assertIn("args must be an object", result[0][0])
+        self.assertIn("args must be an object", result[0][2])
 
     def test_agent_tools_filesystem_sandbox(self):
         agent_tools.set_allow_read_all(False)
