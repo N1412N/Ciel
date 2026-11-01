@@ -1061,16 +1061,19 @@ def api_listen_cancel():
 def api_listen_once():
     """
     Capture a single voice command utterance with fast automatic silence detection.
-    Stops ~0.37s after speech finishes or if no speech starts within 2.0s.
+    Supports configurable initial wait timeout (e.g. 4.0s for mic press, 6.0s for continuous follow-up).
     """
     global _wake_thread, _wake_active
-    
+    req_data = request.get_json(silent=True) or {}
+    wait_seconds = float(req_data.get("timeout_sec", 4.0))
+    wait_seconds = max(1.5, min(wait_seconds, 10.0))
+
     RATE        = 44100
     CHUNK       = 2048
     TARGET_RATE = 16000
     MAX_SEC     = 15.0      # Long command support (up to 15 seconds of speech)
     SPEECH_RMS_THRESHOLD = 0.020   # Crisp voice detection threshold
-    MAX_SILENCE_CHUNKS   = 10      # ~0.46s pause after speech ends to finish
+    MAX_SILENCE_CHUNKS   = 11      # ~0.50s pause after speech ends to finish
     MAX_CHUNKS  = int(RATE / CHUNK * MAX_SEC)
 
     was_wake_enabled = _wake_enabled
@@ -1088,7 +1091,7 @@ def api_listen_once():
         is_speaking    = False
         silence_chunks = 0
         total_chunks   = 0
-        initial_wait_chunks = int(RATE / CHUNK * 2.0)  # Up to 2.0s to begin speaking
+        initial_wait_chunks = int(RATE / CHUNK * wait_seconds)
 
         _listen_cancel_event.clear()
         while total_chunks < MAX_CHUNKS:
@@ -1118,7 +1121,7 @@ def api_listen_once():
         p = None
         stream = None
 
-        if not all_buffer:
+        if not all_buffer or not is_speaking or _listen_cancel_event.is_set():
             return jsonify({"status": "success", "transcript": ""})
 
         raw = b"".join(all_buffer)

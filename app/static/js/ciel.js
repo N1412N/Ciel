@@ -595,6 +595,8 @@
   }
 
   // ─── CONTINUOUS VOICE CONVERSATION SUITE ───
+  let followupAbortController = null;
+
   function initContinuousVoice() {
     const saved = localStorage.getItem('ciel_continuous_voice');
     state.continuousVoice = (saved === 'true');
@@ -607,16 +609,20 @@
     localStorage.setItem('ciel_continuous_voice', state.continuousVoice ? 'true' : 'false');
     const btn = $('btn-toggle-continuous');
     if (btn) btn.classList.toggle('active', state.continuousVoice);
-    showToast(state.continuousVoice ? 'Continuous Voice ON (6s follow-up window)' : 'Continuous Voice OFF', 'info');
+    if (!state.continuousVoice) {
+      cancelVoiceFollowupWindow(true);
+    }
+    showToast(state.continuousVoice ? 'Continuous Conversation ON (Auto Follow-Up Listening)' : 'Continuous Conversation OFF', 'info');
   }
 
-  function startVoiceFollowupWindow() {
-    if (!state.continuousVoice || state.isListening) return;
-    cancelVoiceFollowupWindow();
+  async function startVoiceFollowupWindow() {
+    if ((!state.continuousVoice && !state.wakeActive) || state.isListening || state.isGenerating || isConfirmingCommand) return;
+    cancelVoiceFollowupWindow(false);
 
     const strip = $('voice-followup-strip');
     const secSpan = $('followup-timer-sec');
     if (strip) strip.style.display = 'flex';
+    state.isListening = true;
     setCoreState('listening');
 
     let secondsLeft = 6;
@@ -624,17 +630,51 @@
 
     state.followupTimer = setInterval(() => {
       secondsLeft -= 1;
-      if (secSpan) secSpan.textContent = secondsLeft;
-      if (secondsLeft <= 0) {
-        cancelVoiceFollowupWindow();
+      if (secSpan && secondsLeft >= 0) secSpan.textContent = secondsLeft;
+      if (secondsLeft <= 0 && state.followupTimer) {
+        clearInterval(state.followupTimer);
+        state.followupTimer = null;
       }
     }, 1000);
+
+    followupAbortController = new AbortController();
+    try {
+      const res = await fetch('/api/voice/listen_once', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ timeout_sec: 6.0 }),
+        signal: followupAbortController.signal
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const spoken = (data.transcript || '').trim();
+      if (spoken && spoken.length >= 2) {
+        cancelVoiceFollowupWindow(false);
+        playAudioChime();
+        const input = $('chat-input');
+        if (input) input.value = spoken;
+        showToast(`Follow-up: "${spoken}"`, 'success');
+        sendChatMessage(spoken);
+      }
+    } catch (e) {
+      // Aborted or network error — exit quietly
+    } finally {
+      state.isListening = false;
+      followupAbortController = null;
+      cancelVoiceFollowupWindow(false);
+    }
   }
 
-  function cancelVoiceFollowupWindow() {
+  function cancelVoiceFollowupWindow(abortBackend = true) {
     if (state.followupTimer) {
       clearInterval(state.followupTimer);
       state.followupTimer = null;
+    }
+    if (abortBackend && followupAbortController) {
+      try { followupAbortController.abort(); } catch (e) {}
+      followupAbortController = null;
+      fetch('/api/voice/listen_cancel', { method: 'POST' }).catch(() => {});
+      state.isListening = false;
     }
     const strip = $('voice-followup-strip');
     if (strip) strip.style.display = 'none';
@@ -1412,43 +1452,94 @@
   }
 
   // --- TTS & AUDIO SPEECH ---
-  async function speakText(text, force = false) {
+  let ttsRequestSeq = 0;
+
+  function extractSpeakableSummary(rawText, maxChars = 360) {
+    let cleanText = (rawText || '')
+      .replace(/```tool[\s\S]*?```/gi, '')
+      .replace(/\{[\s\S]*?"tool"[\s\S]*?\}/gi, '')
+      .replace(/```[\s\S]*?```/g, ' Code block generated. ')
+      .replace(/\[(?:Report|Notice|Analysis|Executive Summary|MANAS CIEL[^\]]*)\]:?/gi, '')
+      .replace(/[#*`_~><|]/g, '')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleanText) return '';
+    if (cleanText.length <= maxChars) return cleanText;
+
+    // Truncate cleanly on sentence boundaries instead of chopping mid-word
+    const sentences = cleanText.split(/(?<=[.!?])\s+/);
+    let acc = '';
+    for (const s of sentences) {
+      if ((acc + ' ' + s).trim().length <= maxChars) {
+        acc = (acc + ' ' + s).trim();
+      } else {
+        break;
+      }
+    }
+    return acc || (cleanText.slice(0, maxChars).replace(/\s+\S*$/, '') + '.');
+  }
+
+  async function speakText(text, force = false, options = {}) {
     if (!text || (!force && !state.ttsEnabled && !state.wakeActive)) return;
+    const mySeq = ++ttsRequestSeq;
     try {
+      // Cancel any active follow-up listen window while Ciel prepares to speak
+      cancelVoiceFollowupWindow(true);
+
       if (state.currentAudio) {
         try { state.currentAudio.pause(); } catch(e) {}
         state.currentAudio = null;
       }
-      let cleanText = text
-        .replace(/```tool[\s\S]*?```/gi, '')
-        .replace(/\{[\s\S]*?"tool"[\s\S]*?\}/gi, '')
-        .replace(/\[Report:[^\]]*\]/gi, '')
-        .replace(/```[\s\S]*?```/g, '')
-        .replace(/[#*`_~><]/g, '')
-        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-        .replace(/\s+/g, ' ')
-        .trim();
-      // If brief or long, take first 1-2 clean sentences
-      if (force && cleanText.length > 120) {
-        const sentences = cleanText.split(/(?<=[.!?])\s+/);
-        cleanText = sentences.slice(0, 2).join(' ');
-      }
-      cleanText = cleanText.slice(0, 250);
+      const cleanText = extractSpeakableSummary(text, force ? 200 : 360);
       if (!cleanText) return;
+
+      // Pause background wake engine during TTS synthesis & playback to prevent speaker self-echo
+      if (state.wakeActive) {
+        fetch('/api/voice/pause_wake', { method: 'POST' }).catch(() => {});
+      }
+
       const res = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: cleanText })
       });
       const data = await res.json();
+
+      // Discard if a newer TTS request superseded this one while synthesizing
+      if (mySeq !== ttsRequestSeq) return;
+
       if (data.status === 'success' && data.audio_url && (force || state.ttsEnabled || state.wakeActive)) {
         const audio = new Audio(data.audio_url);
         state.currentAudio = audio;
-        audio.onended = () => { if (state.currentAudio === audio) state.currentAudio = null; if (state.continuousVoice) startVoiceFollowupWindow(); };
-        audio.play().catch(e => console.warn('Audio play prevented:', e));
+        const onSpeechDone = () => {
+          if (state.currentAudio === audio) state.currentAudio = null;
+          if (options.skipFollowup || isConfirmingCommand) {
+            if (state.wakeActive && !isConfirmingCommand) {
+              fetch('/api/voice/resume_wake', { method: 'POST' }).catch(() => {});
+            }
+            return;
+          }
+          if (state.continuousVoice || state.wakeActive) {
+            startVoiceFollowupWindow();
+          } else if (state.wakeActive) {
+            fetch('/api/voice/resume_wake', { method: 'POST' }).catch(() => {});
+          }
+        };
+        audio.onended = onSpeechDone;
+        audio.onerror = onSpeechDone;
+        audio.play().catch(e => {
+          console.warn('Audio play prevented:', e);
+          onSpeechDone();
+        });
+      } else if (state.wakeActive) {
+        fetch('/api/voice/resume_wake', { method: 'POST' }).catch(() => {});
       }
     } catch (e) {
       console.warn('TTS error:', e);
+      if (state.wakeActive) {
+        fetch('/api/voice/resume_wake', { method: 'POST' }).catch(() => {});
+      }
     }
   }
 
@@ -1561,9 +1652,9 @@
     const cmd = pendingConfirmationCommand;
     closeConfirmationModal();
     if (cmd) {
-      speakText('Confirmed. Executing now, Master.', true);
+      playAudioChime();
       $('chat-input').value = cmd;
-      sendChatMessage();
+      sendChatMessage(cmd);
       showToast(`Executing confirmed command: "${cmd}"`, 'success');
     }
   }
@@ -1598,13 +1689,19 @@
   let listenAbortController = null;
 
   async function triggerVoiceInput() {
-    // Toggle behavior: If already listening, clicking again cancels / stops recording immediately!
+    // Stop any playing TTS audio so user can barge in immediately
+    if (state.currentAudio) {
+      try { state.currentAudio.pause(); } catch (e) {}
+      state.currentAudio = null;
+    }
+
+    // Toggle behavior: If already listening (either manual mic or follow-up window), clicking again stops immediately
     if (state.isListening) {
+      cancelVoiceFollowupWindow(true);
       if (listenAbortController) {
         try { listenAbortController.abort(); } catch(e) {}
         listenAbortController = null;
       }
-      // Immediately tell backend to abort recording & PyAudio stream
       fetch('/api/voice/listen_cancel', { method: 'POST' }).catch(() => {});
       state.isListening = false;
       setCoreState('breathing');
@@ -1620,88 +1717,22 @@
       if (miniMicBtn) miniMicBtn.classList.remove('recording');
       const miniWave = $('mini-wave-bars');
       if (miniWave) miniWave.classList.remove('active');
-      showToast('Voice input stopped', 'info');
-      // Resume wake word detection if it was enabled
-      fetch('/api/voice/resume_wake', { method: 'POST' }).catch(() => {});
-      return;
-    }
-
-    // Instant Client-Side Web Speech API (Zero CPU, Zero Lag)
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SpeechRec) {
-      try {
-        const recognition = new SpeechRec();
-        recognition.continuous = false;
-        recognition.interimResults = true;
-        recognition.lang = 'en-US';
-
-        recognition.onstart = () => {
-          state.isListening = true;
-          setCoreState('listening');
-          const micBtn = $('btn-mic');
-          if (micBtn) micBtn.classList.add('recording');
-          const compMicBtn = $('btn-composer-mic');
-          if (compMicBtn) compMicBtn.classList.add('recording');
-          showToast('Listening (Web Speech)... Speak now', 'info');
-        };
-
-        recognition.onresult = (event) => {
-          let interim = '';
-          for (let i = event.resultIndex; i < event.results.length; ++i) {
-            const transcript = event.results[i][0].transcript;
-            if (event.results[i].isFinal) {
-              const spoken = transcript.trim();
-              if (spoken) {
-                $('chat-input').value = spoken;
-                showToast(`Heard: "${spoken}"`, 'success');
-                speakText('Executing now, Master.', true);
-                sendChatMessage();
-              }
-              return;
-            } else {
-              interim += transcript;
-            }
-          }
-          if (interim && $('chat-input')) {
-            $('chat-input').value = interim;
-          }
-        };
-
-        recognition.onerror = (e) => {
-          console.warn('[Voice] Web Speech API note:', e.error);
-          state.isListening = false;
-          setCoreState('breathing');
-          const micBtn = $('btn-mic');
-          if (micBtn) micBtn.classList.remove('recording');
-          const compMicBtn = $('btn-composer-mic');
-          if (compMicBtn) compMicBtn.classList.remove('recording');
-        };
-
-        recognition.onend = () => {
-          state.isListening = false;
-          setCoreState('breathing');
-          const micBtn = $('btn-mic');
-          if (micBtn) micBtn.classList.remove('recording');
-          const compMicBtn = $('btn-composer-mic');
-          if (compMicBtn) compMicBtn.classList.remove('recording');
-        };
-
-        recognition.start();
-        return;
-      } catch (e) {
-        console.warn('[Voice] Web Speech failed to start, using backend fallback:', e);
+      showToast('Voice listening stopped', 'info');
+      if (state.wakeActive) {
+        fetch('/api/voice/resume_wake', { method: 'POST' }).catch(() => {});
       }
+      return;
     }
 
     state.isListening = true;
     setCoreState('listening');
     listenAbortController = new AbortController();
-    
+
     const voiceGlow = $('voice-glow-beam');
     if (voiceGlow) voiceGlow.classList.add('active');
     const voiceModal = $('voice-modal');
     if (voiceModal) voiceModal.classList.add('active');
-    
+
     const micBtn = $('btn-mic');
     if (micBtn) micBtn.classList.add('recording');
     const compMicBtn = $('btn-composer-mic');
@@ -1712,9 +1743,11 @@
     if (miniWave) miniWave.classList.add('active');
 
     try {
-      const res = await fetch('/api/voice/listen_once', { 
+      const res = await fetch('/api/voice/listen_once', {
         method: 'POST',
-        signal: listenAbortController.signal 
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ timeout_sec: 4.5 }),
+        signal: listenAbortController.signal
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
@@ -1722,10 +1755,10 @@
         const spoken = data.transcript.trim();
         $('chat-input').value = spoken;
         $('chat-input').focus();
+        playAudioChime();
         if (state.handsfreeDirectAction !== false) {
-          showToast(`[Hands-Free] Executing: "${spoken}"`, 'success');
-          speakText('Executing now, Master.', true);
-          sendChatMessage();
+          showToast(`Heard: "${spoken}"`, 'success');
+          sendChatMessage(spoken);
         } else {
           showToast(`Heard: "${spoken}"`, 'success');
           promptCommandConfirmation(spoken);
@@ -1740,7 +1773,7 @@
     } finally {
       state.isListening = false;
       listenAbortController = null;
-      setCoreState('breathing');
+      if (!state.isGenerating) setCoreState('breathing');
       if (voiceGlow) voiceGlow.classList.remove('active');
       if (voiceModal) voiceModal.classList.remove('active');
       if (micBtn) micBtn.classList.remove('recording');
@@ -1823,19 +1856,19 @@
         }
         const directive = (data.event.directive || '').trim();
         if (directive && directive.length >= 2) {
+          playAudioChime();
           if (state.handsfreeDirectAction !== false) {
-            showToast(`[Hands-Free] Executing: "${directive}"`, 'success');
-            speakText('Understood. Executing now, Master.', true);
+            showToast(`[Hands-Free] "${directive}"`, 'success');
             const input = $('chat-input');
             if (input) input.value = directive;
-            sendChatMessage();
+            sendChatMessage(directive);
           } else {
             showToast(`Wake directive: "${directive}"`, 'info');
             promptCommandConfirmation(directive);
           }
         } else {
-          showToast('Wake word detected — listening...', 'info');
-          speakText('Yes, Master? I am listening.', true);
+          playAudioChime();
+          showToast('Yes, Master? Listening...', 'info');
           triggerVoiceInput();
         }
       }
@@ -1846,17 +1879,24 @@
     const target = !state.wakeActive;
     lastWakeToggleTime = Date.now();
 
-    // 1. Instant optimistic UI feedback — 0ms immediate response on every click
+    // 1. Instant optimistic UI feedback — unifies Wake Word + TTS + Continuous Follow-Up
     updateWakeUI(target);
     localStorage.setItem('ciel_wake_enabled', target ? 'true' : 'false');
     if (target) {
       state.ttsEnabled = true;
+      state.continuousVoice = true;
       localStorage.setItem('ciel_tts_enabled', 'true');
+      localStorage.setItem('ciel_continuous_voice', 'true');
       const ttsBtn = $('btn-toggle-tts');
       if (ttsBtn) ttsBtn.classList.add('active');
-      speakText('Voice conversation active. I am listening, Master.', true);
+      const miniTtsBtn = $('btn-mini-tts');
+      if (miniTtsBtn) miniTtsBtn.classList.add('active');
+      const contBtn = $('btn-toggle-continuous');
+      if (contBtn) contBtn.classList.add('active');
+      speakText('Voice conversation active. I am listening, Master.', true, { skipFollowup: true });
     } else {
-      speakText('Voice paused.', true);
+      cancelVoiceFollowupWindow(true);
+      speakText('Voice paused.', true, { skipFollowup: true });
     }
     showToast(target ? 'Wake word "Hey Ciel" Active' : 'Wake word paused', target ? 'success' : 'info');
 
@@ -2756,6 +2796,7 @@
 
     const chatInput = $('chat-input');
     chatInput.addEventListener('input', () => {
+      if (followupAbortController) cancelVoiceFollowupWindow(true);
       chatInput.style.height = 'auto';
       chatInput.style.height = Math.min(chatInput.scrollHeight, 180) + 'px';
     });
