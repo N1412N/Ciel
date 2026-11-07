@@ -236,6 +236,14 @@ class ModelRouter:
         if any(k in text for k in deep_keywords):
             return "qwen3:latest", "Deep reasoning", "Qwen 3 (Reasoning Engine)"
 
+        persona_and_creative_signals = [
+            "roleplay", "write a story", "write a poem", "tell me about yourself",
+            "who are you", "tensura", "rimuru", "manas ciel", "chat with me",
+            "brainstorm", "philosophy", "life advice", "creative writing"
+        ]
+        if not (code and code.strip()) and any(p in text for p in persona_and_creative_signals):
+            return "hermes3:8b", "Persona & creative intelligence", "Hermes 3 8B (Persona Core)"
+
         automation_and_coding_signals = [
             "powershell", "execute", "run command", "terminal", "script", "cmd",
             "automate", "workflow", "organize", "search", "find file", "process",

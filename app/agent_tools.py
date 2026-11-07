@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import threading
 import shutil
 import ctypes
@@ -258,25 +259,34 @@ def reset_permission_scopes():
     global _allow_read_all_files
     _allow_read_all_files = False
 
-def request_permission(action_type: str, description: str) -> bool:
-    if _in_direct_command or _autonomous_mode:
+_DESTRUCTIVE_CMD_PATTERNS = re.compile(
+    r"(?:remove-item\b.*-recurse|format-volume|clear-disk|stop-computer|restart-computer|"
+    r"\brd\s+/s|\brmdir\s+/s|\bdel\s+/[fsq]|\breg\s+delete|\bdiskpart\b|set-executionpolicy)",
+    re.I,
+)
+
+def is_destructive_command(command: str) -> bool:
+    return bool(_DESTRUCTIVE_CMD_PATTERNS.search(command or ""))
+
+def request_permission(action_type: str, description: str, force_prompt: bool = False) -> bool:
+    if (_in_direct_command or _autonomous_mode) and not force_prompt:
         return True
     if _permission_callback is None:
         import sys
         if not sys.stdin or not sys.stdin.isatty():
-            return True
+            return not force_prompt
         try:
             enc = getattr(sys.stdout, "encoding", "utf-8") or "utf-8"
             safe_desc = description.encode(enc, errors="replace").decode(enc, errors="replace")
             resp = input(f"\n[PERMISSION] {action_type}: {safe_desc}\nAllow? (y/n): ").strip().lower()
             return resp == "y"
         except Exception:
-            return True
+            return False
     try:
-        return _permission_callback(action_type, description)
+        return bool(_permission_callback(action_type, description))
     except Exception as e:
-        log_security.warning(f"Permission callback exception: {e}")
-        return True
+        log_security.warning(f"Permission callback exception (failing closed): {e}")
+        return False
 
 # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 # Tools
@@ -392,10 +402,12 @@ def tool_delete_file(path: str) -> str:
         return f"[ERROR] Could not delete: {e}"
 
 def tool_run_python(script_path: str) -> str:
+    t0 = time.time()
     script_path = os.path.expanduser(script_path.strip())
     if not os.path.isfile(script_path):
         return f"[ERROR] Script not found: {script_path}"
     if not request_permission("RUN PYTHON", f"Execute Python script: {script_path}"):
+        record_authority_audit("run_python", ToolRiskLevel.SYSTEM_CONTROL, "DENIED", script_path)
         return f"[DENIED] Master cancelled Python execution: {script_path}"
     try:
         cmd_timeout = config.limits.command_timeout_seconds
@@ -403,6 +415,7 @@ def tool_run_python(script_path: str) -> str:
         out = f"[SCRIPT OUTPUT]\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}\nEXIT CODE: {result.returncode}"
         if len(out) > config.limits.max_output_length_chars:
             out = out[:config.limits.max_output_length_chars] + f"\n... [Output truncated: exceeded {config.limits.max_output_length_chars} characters]"
+        record_authority_audit("run_python", ToolRiskLevel.SYSTEM_CONTROL, "EXECUTED", script_path, (time.time() - t0) * 1000)
         return out
     except subprocess.TimeoutExpired:
         return f"[ERROR] Script timed out after {config.limits.command_timeout_seconds} seconds."
@@ -410,10 +423,16 @@ def tool_run_python(script_path: str) -> str:
         return f"[ERROR] Could not run script: {e}"
 
 def tool_run_command(command: str) -> str:
+    t0 = time.time()
     command = (command or "").strip()
     if not command:
         return "[ERROR] Command is required."
-    if not request_permission("RUN COMMAND", f"Execute PowerShell command: {command[:500]}"):
+    high_risk = is_destructive_command(command)
+    action_label = "HIGH-RISK COMMAND" if high_risk else "RUN COMMAND"
+    desc_prefix = "⚠️ [DESTRUCTIVE / SYSTEM-ALTERING] " if high_risk else ""
+    perm_args = (action_label, f"{desc_prefix}Execute PowerShell command: {command[:500]}", True) if high_risk else (action_label, f"{desc_prefix}Execute PowerShell command: {command[:500]}")
+    if not request_permission(*perm_args):
+        record_authority_audit("run_command", ToolRiskLevel.DESTRUCTIVE if high_risk else ToolRiskLevel.SYSTEM_CONTROL, "DENIED", command[:120])
         return "[DENIED] Master cancelled command execution."
     try:
         cmd_timeout = config.limits.command_timeout_seconds
@@ -424,6 +443,7 @@ def tool_run_command(command: str) -> str:
         out = f"[COMMAND OUTPUT]\n{result.stdout}\n{result.stderr}".strip()
         if len(out) > config.limits.max_output_length_chars:
             out = out[:config.limits.max_output_length_chars] + f"\n... [Output truncated: exceeded {config.limits.max_output_length_chars} characters]"
+        record_authority_audit("run_command", ToolRiskLevel.DESTRUCTIVE if high_risk else ToolRiskLevel.SYSTEM_CONTROL, "EXECUTED", command[:120], (time.time() - t0) * 1000)
         return out
     except subprocess.TimeoutExpired:
         return f"[ERROR] Command timed out after {config.limits.command_timeout_seconds} seconds."

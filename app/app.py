@@ -170,16 +170,22 @@ def save_memory(memories: list):
         except Exception as e:
             log.error(f"[Memory] Save error: {e}")
 
-def add_memory_fact(fact: str):
-    fact = fact.strip()
-    if not fact or len(fact) < 5:
+def add_memory_fact(fact: str, category: str = "general"):
+    fact = (fact or "").strip()
+    category = (category or "general").strip().lower()
+    if not fact or len(fact) < 3:
         return
     mems = load_memory()
-    if any(fact.lower() in m.get("fact","").lower() or m.get("fact","").lower() in fact.lower() for m in mems):
+    if any(fact.lower() == m.get("fact", "").lower() for m in mems):
         return
-    mems.append({"id": uuid.uuid4().hex[:8], "fact": fact, "created_at": datetime.now().strftime("%Y-%m-%d %H:%M")})
+    mems.append({
+        "id": uuid.uuid4().hex[:8],
+        "fact": fact,
+        "category": category,
+        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M")
+    })
     save_memory(mems)
-    log.info(f"[Memory] Stored: {fact!r}")
+    log.info(f"[Memory] Stored ({category}): {fact!r}")
 
 def get_memory_context() -> str:
     mems = load_memory()
@@ -290,8 +296,8 @@ def _resolve_local_model_path(repo_id: str) -> str:
 def load_image_pipeline(model_key: str = "counterfeit-v3"):
     if model_key in _loaded_pipes:
         return _loaded_pipes[model_key]
-    config = IMAGE_MODELS.get(model_key)
-    if not config:
+    model_cfg = IMAGE_MODELS.get(model_key)
+    if not model_cfg:
         return None
     with _loading_lock:
         if model_key in _loaded_pipes:
@@ -312,15 +318,15 @@ def load_image_pipeline(model_key: str = "counterfeit-v3"):
 
         try:
             from diffusers import AutoPipelineForText2Image, StableDiffusionPipeline
-            log.info(f"[Image] Loading '{config['label']}'...")
-            model_target = _resolve_local_model_path(config["repo"])
-            is_local = (model_target != config["repo"]) or os.path.isdir(model_target)
+            log.info(f"[Image] Loading '{model_cfg['label']}'...")
+            model_target = _resolve_local_model_path(model_cfg["repo"])
+            is_local = (model_target != model_cfg["repo"]) or os.path.isdir(model_target)
 
             kwargs = dict(torch_dtype=torch.float32)
             if is_local:
                 kwargs["local_files_only"] = True
 
-            if config["pipeline"] == "AutoPipelineForText2Image":
+            if model_cfg["pipeline"] == "AutoPipelineForText2Image":
                 pipe = AutoPipelineForText2Image.from_pretrained(model_target, **kwargs)
             else:
                 kwargs["safety_checker"] = None
@@ -1369,13 +1375,7 @@ def api_chat():
     except Exception as e:
         log.error(f"[DirectCommand] Interceptor error: {e}")
 
-    # Dynamic Task-Based Model Routing
     routed_label = None
-    if model_req in ("ciel-auto", "auto", "", None) or "auto" in str(model_req).lower():
-        model, routed_label = route_model_for_task(user_last)
-        log.info(f"[AutoRouter] Routed prompt '{user_last[:35]}' -> {model} ({routed_label})")
-    else:
-        model = model_req
 
     memory_ctx = get_memory_context()
     sys_content = CIEL_SYSTEM_PROMPT
@@ -2134,8 +2134,8 @@ def api_generate_image():
     model_key = data.get("image_model", "sdxl-turbo")
     if model_key not in IMAGE_MODELS:
         return jsonify({"status": "error", "message": "Unknown image model"}), 400
-    config = IMAGE_MODELS[model_key]
-    steps = safe_int(data.get("steps"), default=config["default_steps"], minimum=1, maximum=50)
+    model_cfg = IMAGE_MODELS[model_key]
+    steps = safe_int(data.get("steps"), default=model_cfg["default_steps"], minimum=1, maximum=50)
     width = safe_int(data.get("width"), default=512, minimum=256, maximum=1024)
     height = safe_int(data.get("height"), default=512, minimum=256, maximum=1024)
     if not prompt:
@@ -2158,7 +2158,7 @@ def api_generate_image():
                 prompt=prompt,
                 negative_prompt=negative_prompt,
                 num_inference_steps=steps,
-                guidance_scale=float(config["guidance_scale"]),
+                guidance_scale=float(model_cfg["guidance_scale"]),
                 width=width,
                 height=height
             )
@@ -2171,7 +2171,7 @@ def api_generate_image():
         return jsonify({
             "status": "success",
             "filename": filename,
-            "model_used": config["label"],
+            "model_used": model_cfg["label"],
             "image_url": f"/static/images/{filename}",
             "image_b64": f"data:image/png;base64,{b64}",
             "width": width,
@@ -2408,9 +2408,10 @@ def api_get_memory():
 def api_add_memory():
     data = _json_object()
     fact = data.get("fact", "").strip()
+    category = data.get("category", "general").strip() or "general"
     if not fact:
         return jsonify({"status": "error", "message": "No fact provided"}), 400
-    add_memory_fact(fact)
+    add_memory_fact(fact, category=category)
     return jsonify({"status": "success", "memories": load_memory()})
 
 @app.route("/api/memory/<mem_id>", methods=["DELETE"])
@@ -2613,7 +2614,8 @@ def api_3d_upload():
             return jsonify({"status": "error", "message": "Unsupported format. Use .obj, .stl, or .glb"}), 400
         out_dir = os.path.join(CIEL_ROOT, "app", "static", "generated", "3d")
         os.makedirs(out_dir, exist_ok=True)
-        safe_name = f"upload_{int(time.time()*1000)}_{file.filename}"
+        clean_base = re.sub(r"[^a-zA-Z0-9_.\-]", "_", os.path.basename(file.filename))
+        safe_name = f"upload_{int(time.time()*1000)}_{clean_base}"
         save_path = os.path.join(out_dir, safe_name)
         file.save(save_path)
         return jsonify({

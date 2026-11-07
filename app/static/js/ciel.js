@@ -683,16 +683,44 @@
     }
   }
 
-  // ─── PERSISTENT LONG-TERM MEMORY SUITE ───
+  // ─── PERSISTENT LONG-TERM MEMORY SUITE (UNIFIED MODAL + VAULT VIEW) ───
   async function loadMemories() {
     try {
       const res = await fetch('/api/memory');
       if (!res.ok) return;
       const data = await res.json();
-      state.memories = data.memories || [];
+      const list = Array.isArray(data) ? data : (data.memories || []);
+      state.memories = list;
+
       const badge = $('memory-count-badge');
-      if (badge) badge.textContent = state.memories.length;
+      if (badge) badge.textContent = list.length;
+
       renderMemoriesList();
+
+      const grid = $('memory-grid');
+      if (grid) {
+        grid.innerHTML = '';
+        if (!list.length) {
+          grid.innerHTML = '<div class="text-muted" style="grid-column: 1/-1; padding: 40px; text-align: center;">No stored memories yet.</div>';
+        } else {
+          list.forEach((item, idx) => {
+            const card = document.createElement('div');
+            card.className = 'memory-card';
+            const text = typeof item === 'string' ? item : (item.fact || item.text || JSON.stringify(item));
+            const cat = (item && item.category) ? item.category.toUpperCase() : 'GENERAL';
+            const id = item.id !== undefined ? item.id : idx;
+            card.innerHTML = `
+              <div class="memory-text">${escapeHtml(text)}</div>
+              <div class="memory-meta">
+                <span>[${escapeHtml(cat)}] Fact #${idx + 1}</span>
+                <button class="memory-del-btn" data-id="${id}"><i class="fas fa-trash-alt"></i></button>
+              </div>
+            `;
+            card.querySelector('.memory-del-btn').addEventListener('click', () => window.deleteMemoryFact(id));
+            grid.appendChild(card);
+          });
+        }
+      }
     } catch (e) {
       console.warn('[Memory] Load error:', e);
     }
@@ -732,9 +760,12 @@
   };
 
   async function addMemoryFact() {
-    const input = $('memory-input-fact');
+    const modalInput = $('memory-input-fact');
+    const vaultInput = $('memory-add-input');
     const select = $('memory-select-cat');
-    const fact = (input ? input.value : '').trim();
+    const modalVal = (modalInput ? modalInput.value : '').trim();
+    const vaultVal = (vaultInput ? vaultInput.value : '').trim();
+    const fact = modalVal || vaultVal;
     const category = select ? select.value : 'general';
     if (!fact) return;
 
@@ -745,7 +776,8 @@
         body: JSON.stringify({ fact, category })
       });
       if (res.ok) {
-        input.value = '';
+        if (modalInput && modalVal) modalInput.value = '';
+        if (vaultInput && vaultVal) vaultInput.value = '';
         showToast('Fact committed to persistent memory', 'success');
         loadMemories();
       }
@@ -1114,7 +1146,7 @@
             <span class="badge-success">Executed</span>
           </div>
           ${tc.args ? `<div class="tool-call-args">${escapeHtml(typeof tc.args === 'object' ? JSON.stringify(tc.args, null, 2) : tc.args)}</div>` : ''}
-          ${tc.result ? `<div class="tool-call-result">â†’ ${escapeHtml(String(tc.result))}</div>` : ''}
+          ${tc.result ? `<div class="tool-call-result">→ ${escapeHtml(String(tc.result))}</div>` : ''}
         </div>
       `).join('');
     }
@@ -1332,7 +1364,9 @@
         const uIdx = state.messages.indexOf(userMsg);
         if (uIdx !== -1) state.messages.splice(uIdx, 1);
       } else {
-        cielMsg.content += `\n\nâš ï¸  **Error**: ${err.message}`;
+        cielMsg.content += `
+
+⚠️ **Error**: ${err.message}`;
         msgBody.innerHTML = renderMarkdownSafely(cielMsg.content);
         showToast('Chat error: ' + err.message, 'error');
       }
@@ -1439,12 +1473,22 @@
     try {
       const res = await fetch(`/api/chats/${chatId}`);
       const data = await res.json();
-      if (data && data.messages) {
+      const chatObj = (data && data.chat) ? data.chat : data;
+      const msgs = chatObj && Array.isArray(chatObj.messages) ? chatObj.messages : null;
+      if (msgs) {
         state.currentChatId = chatId;
-        state.messages = data.messages;
+        state.messages = msgs.map((m, idx) => ({
+          ...m,
+          id: m.id || (Date.now() + idx),
+          role: (m.role === 'assistant' || m.role === 'ciel') ? 'ciel' : 'user'
+        }));
         $('chat-feed').innerHTML = '';
+        const miniFeed = $('mini-chat-feed');
+        if (miniFeed) miniFeed.innerHTML = '';
         state.messages.forEach(m => renderMessage(m));
-        showToast('Loaded conversation', 'success');
+        showToast('Loaded conversation: ' + (chatObj.title || chatId), 'success');
+      } else {
+        showToast('Conversation could not be found', 'warning');
       }
     } catch (e) {
       showToast('Failed to load conversation: ' + e, 'error');
@@ -2567,61 +2611,7 @@
     }
   }
 
-  // --- MEMORY VAULT LOGIC ---
-  async function loadMemories() {
-    try {
-      const res = await fetch('/api/memory');
-      const data = await res.json();
-      const list = Array.isArray(data) ? data : (data.memories || []);
-      const grid = $('memory-grid');
-      grid.innerHTML = '';
-
-      if (!list.length) {
-        grid.innerHTML = '<div class="text-muted" style="grid-column: 1/-1; padding: 40px; text-align: center;">No stored memories yet.</div>';
-        return;
-      }
-
-      list.forEach((item, idx) => {
-        const card = document.createElement('div');
-        card.className = 'memory-card';
-        const text = typeof item === 'string' ? item : (item.fact || item.text || JSON.stringify(item));
-        const id = item.id !== undefined ? item.id : idx;
-        card.innerHTML = `
-          <div class="memory-text">${escapeHtml(text)}</div>
-          <div class="memory-meta">
-            <span>Knowledge Fact #${idx + 1}</span>
-            <button class="memory-del-btn" data-id="${id}"><i class="fas fa-trash-alt"></i></button>
-          </div>
-        `;
-        card.querySelector('.memory-del-btn').addEventListener('click', async () => {
-          await fetch(`/api/memory/${id}`, { method: 'DELETE' });
-          showToast('Memory forgotten', 'info');
-          loadMemories();
-        });
-        grid.appendChild(card);
-      });
-    } catch (e) {
-      console.warn('Memory load error:', e);
-    }
-  }
-
-  async function addMemoryFact() {
-    const input = $('memory-add-input');
-    const text = input.value.trim();
-    if (!text) return;
-    try {
-      await fetch('/api/memory', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fact: text })
-      });
-      input.value = '';
-      showToast('Memory saved', 'success');
-      loadMemories();
-    } catch (e) {
-      showToast('Failed to save memory: ' + e, 'error');
-    }
-  }
+  // --- MEMORY VAULT CLEAR LOGIC ---
 
   async function clearAllMemories() {
     if (!confirm('Are you sure you want to clear all stored memories?')) return;
