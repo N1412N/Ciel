@@ -32,19 +32,19 @@ class TestPromptBuilder(unittest.TestCase):
         saved = prompt_builder.save_profile({
             "user_name": "Boss",
             "preferred_browser": "Firefox",
-            "default_mode": "engineer",
+            "default_mode": "operator",
             "response_style": "invalid_style",
             "custom_instructions": "Always explain tradeoffs briefly.",
         })
         self.assertEqual(saved["user_name"], "Boss")
         self.assertEqual(saved["preferred_browser"], "firefox")
-        self.assertEqual(saved["default_mode"], "engineer")
+        self.assertEqual(saved["default_mode"], "operator")
         self.assertEqual(saved["response_style"], "concise")
         self.assertEqual(saved["custom_instructions"], "Always explain tradeoffs briefly.")
 
         reloaded = prompt_builder.load_profile()
         self.assertEqual(reloaded["user_name"], "Boss")
-        self.assertEqual(reloaded["default_mode"], "engineer")
+        self.assertEqual(reloaded["default_mode"], "operator")
 
     def test_build_system_prompt_modes_and_voice(self):
         prompt_builder.save_profile({
@@ -56,13 +56,13 @@ class TestPromptBuilder(unittest.TestCase):
             model_name="qwen2.5-coder:7b",
             agent_mode=True,
             agent_system_prompt="[TOOLS READY]",
-            assistant_mode="engineer",
+            assistant_mode="operator",
             voice_mode=True,
             fallback_memories=[{"fact": "Uses Windows 11", "category": "system"}],
         )
         self.assertIn("Boss", p)
         self.assertIn("Prefer Python 3.12.", p)
-        self.assertIn("[MODE: PRINCIPAL ENGINEER]", p)
+        self.assertIn("[MODE: AUTONOMOUS WORKFLOW OPERATOR]", p)
         self.assertIn("[VOICE CONVERSATION ACTIVE]", p)
         self.assertIn("[TOOLS READY]", p)
 

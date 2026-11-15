@@ -244,15 +244,13 @@ class ModelRouter:
         if not (code and code.strip()) and any(p in text for p in persona_and_creative_signals):
             return "hermes3:8b", "Persona & creative intelligence", "Hermes 3 8B (Persona Core)"
 
-        automation_and_coding_signals = [
-            "powershell", "execute", "run command", "terminal", "script", "cmd",
+        automation_signals = [
+            "powershell", "execute", "run command", "terminal", "cmd",
             "automate", "workflow", "organize", "search", "find file", "process",
-            "browse", "click", "mouse", "keyboard", "system info", "download",
-            "build ", "fastapi", "backend", "frontend", "refactor", "debug",
-            "implement", "function", "class ", "def ", "api", "database", "sql",
-            "python", "javascript", "typescript", "architecture", "algorithm",
-            "explain", "analyze", "compare", "design", "summarize", "check",
-            "what", "why", "how", "should", "focus", "plan", "brief"
+            "browse", "canva", "presentation", "slides", "slide deck", "docs", "sheets",
+            "click", "mouse", "keyboard", "system info", "download", "focus mode",
+            "open ", "launch ", "schedule", "remind", "email", "summarize", "check",
+            "explain", "analyze", "compare", "what", "why", "how", "should", "focus", "plan", "brief"
         ]
         words = text.split()
         is_trivial_greeting_or_math = (
@@ -266,13 +264,13 @@ class ModelRouter:
             not is_trivial_greeting_or_math
             and (
                 bool(code and code.strip())
-                or any(s in text for s in automation_and_coding_signals)
+                or any(s in text for s in automation_signals)
                 or len(words) > 4
                 or "?" in text
             )
         )
         if has_complex_signal:
-            return config.ollama.default_model, "Autonomous intelligence & engineering", "7B Core (Primary Engine)"
+            return config.ollama.default_model, "Autonomous desktop & web workflow execution", "Primary Automation Engine (7B)"
 
         return "qwen2.5-coder:1.5b", "Fast dialogue & desktop query", "1.5B Speed Core (Assistant)"
 

@@ -268,23 +268,17 @@
             <i class="fas fa-bolt"></i>
             <span class="rail-badge" id="task-badge">0</span>
           </button>
-          <button class="rail-btn" id="nav-primitive" data-view="primitive" title="Primitive Geometric Art (Alt+3)">
-            <i class="fas fa-shapes"></i>
+          <button class="rail-btn" id="nav-automations" data-view="automations" title="Automations & Canva Workflows (Alt+3)">
+            <i class="fas fa-wand-magic-sparkles"></i>
           </button>
-          <button class="rail-btn" id="nav-diffusion" data-view="diffusion" title="Diffusion AI Images (Alt+4)">
-            <i class="fas fa-palette"></i>
-          </button>
-          <button class="rail-btn" id="nav-threed" data-view="threed" title="3D Model Studio (Alt+5)">
-            <i class="fas fa-cube"></i>
-          </button>
-          <button class="rail-btn" id="nav-memory" data-view="memory" title="Knowledge Vault (Alt+6)">
+          <button class="rail-btn" id="nav-memory" data-view="memory" title="Knowledge Vault (Alt+4)">
             <i class="fas fa-brain"></i>
           </button>
         </nav>
       </div>
 
       <div class="rail-bottom">
-        <button class="rail-btn" id="nav-settings" data-view="settings" title="System Settings & Telemetry (Alt+7)">
+        <button class="rail-btn" id="nav-settings" data-view="settings" title="System Settings & Telemetry (Alt+5)">
           <i class="fas fa-sliders-h"></i>
         </button>
       </div>
@@ -406,25 +400,22 @@
             <!-- Messages rendered dynamically -->
           </div>
 
-          <!-- Starter Prompt Pills (Only active working functions) -->
+          <!-- Starter Prompt Pills (Automation & Desktop Operator) -->
           <div class="starter-prompts-bar">
-            <div class="starter-pill" data-prompt="Analyze workstation system health, CPU, and active memory processes">
-              <i class="fas fa-chart-line" style="color: var(--cyan);"></i> System Health
+            <div class="starter-pill" data-prompt="Create a Canva presentation about AI Productivity Trends with 8 slides">
+              <i class="fas fa-wand-magic-sparkles" style="color: #c084fc;"></i> Canva Presentation
+            </div>
+            <div class="starter-pill" data-prompt="enable focus mode">
+              <i class="fas fa-bolt" style="color: #38bdf8;"></i> Focus Mode
+            </div>
+            <div class="starter-pill" data-prompt="Take a screenshot of my screen and summarize what I am currently working on.">
+              <i class="fas fa-desktop" style="color: #34d399;"></i> Check My Screen
             </div>
             <div class="starter-pill" data-prompt="Summarize my active tasks and check workstation system telemetry">
               <i class="fas fa-tasks" style="color: #f59e0b;"></i> Daily Briefing
             </div>
-            <div class="starter-pill" data-prompt="Search project workspace for recent Python scripts and utilities">
-              <i class="fas fa-search" style="color: #38bdf8;"></i> Search Files
-            </div>
-            <div class="starter-pill" data-prompt="Generate anime art of silver hair warrior with glowing eyes in Diffusion Studio">
-              <i class="fas fa-wand-magic-sparkles" style="color: #c084fc;"></i> Anime Art
-            </div>
-            <div class="starter-pill" data-prompt="Vectorize recent artwork in the Primitive Geometric Studio">
-              <i class="fas fa-shapes" style="color: #34d399;"></i> Primitive Art
-            </div>
-            <div class="starter-pill" data-prompt="Explain how Ciel's autonomous agent tools and background execution work">
-              <i class="fas fa-bolt" style="color: #f6c453;"></i> Agent Workflow
+            <div class="starter-pill" data-prompt="open youtube in brave">
+              <i class="fas fa-play-circle" style="color: #fb7185;"></i> YouTube in Brave
             </div>
           </div>
 
@@ -467,7 +458,7 @@
                 <textarea 
                   class="composer-textarea" 
                   id="chat-input" 
-                  placeholder="Ask Ciel anything, type / for commands, or write code... (Shift+Enter for newline)"
+                  placeholder="Tell Ciel what to automate for you, or type / for commands... (Shift+Enter for newline)"
                   rows="1"
                 ></textarea>
               </div>
@@ -479,7 +470,7 @@
                   </div>
                   <select class="assistant-mode-select" id="assistant-mode-select" title="Assistant Persona Mode">
                     <option value="executive">Executive</option>
-                    <option value="engineer">Engineer</option>
+                    <option value="operator">Operator (Automation)</option>
                     <option value="study">Study</option>
                     <option value="companion">Companion</option>
                   </select>
@@ -521,414 +512,61 @@
         </section>
 
         <!-- ==========================================
-             VIEW 4: PRIMITIVE GEOMETRIC ART STUDIO
+             VIEW 3: AUTOMATIONS & CANVA WORKFLOWS
              ========================================== -->
-        <section class="view-panel primitive-view" id="view-primitive">
-          <div class="section-title-group">
-            <h2><i class="fas fa-shapes" style="color: #38bdf8;"></i> Geometric Primitive Art Studio</h2>
-            <p>High-performance vector art reconstruction engine inspired by Michael Fogleman's Primitive.</p>
-          </div>
-
-          <div class="primitive-workbench">
-            <!-- Control Card -->
-            <div class="primitive-control-card">
-              <!-- Upload Box -->
-              <input type="file" id="prim-file-input" accept="image/*" style="display: none;">
-              <div class="dropzone-box" id="prim-dropzone">
-                <div id="prim-drop-prompt">
-                  <div class="dropzone-icon"><i class="fas fa-cloud-upload-alt"></i></div>
-                  <div class="dropzone-text">Drag & drop image or click to browse</div>
-                  <div class="dropzone-sub">Supports PNG, JPG, WEBP</div>
-                </div>
-                <img id="prim-preview-thumb" src="" alt="Preview" style="display: none; max-width: 100%; max-height: 140px; border-radius: 8px; margin: 0 auto;">
-              </div>
-
-              <!-- Quick Presets -->
-              <div class="sample-presets-bar">
-                <span style="font-size: 11px; color: var(--text-muted); align-self: center;">Presets:</span>
-                <div class="preset-chip" data-path="/static/favicon.png">Ciel Mark</div>
-              </div>
-
-              <!-- Shape Mode Grid -->
-              <div class="shape-modes-grid">
-                <div class="mode-btn active" data-mode="combo"><i class="fas fa-cubes"></i><span>Combo</span></div>
-                <div class="mode-btn" data-mode="triangle"><i class="fas fa-play" style="transform: rotate(-90deg);"></i><span>Triangles</span></div>
-                <div class="mode-btn" data-mode="rectangle"><i class="far fa-square"></i><span>Rectangles</span></div>
-                <div class="mode-btn" data-mode="ellipse"><i class="far fa-circle" style="transform: scaleX(1.3);"></i><span>Ellipses</span></div>
-                <div class="mode-btn" data-mode="circle"><i class="far fa-circle"></i><span>Circles</span></div>
-                <div class="mode-btn" data-mode="rotated_rect"><i class="fas fa-vector-square"></i><span>Rotated</span></div>
-              </div>
-
-              <!-- Sliders -->
-              <div class="control-slider-group">
-                <div class="control-slider-header">
-                  <span>Number of Shapes</span>
-                  <span id="prim-shapes-val" style="color: var(--cyan); font-weight: 600;">50</span>
-                </div>
-                <input type="range" class="custom-range" id="prim-shapes-slider" min="10" max="250" value="50" step="5">
-              </div>
-
-              <div class="control-slider-group">
-                <div class="control-slider-header">
-                  <span>Opacity (Alpha)</span>
-                  <span id="prim-alpha-val" style="color: var(--cyan); font-weight: 600;">0.55</span>
-                </div>
-                <input type="range" class="custom-range" id="prim-alpha-slider" min="0.1" max="1.0" value="0.55" step="0.05">
-              </div>
-
-              <button class="btn-generate-prim" id="btn-gen-primitive">
-                <i class="fas fa-play"></i> Generate Geometric Art
-              </button>
+        <section class="view-panel automations-view" id="view-automations">
+          <div class="tasks-header">
+            <div class="section-title-group">
+              <h2><i class="fas fa-wand-magic-sparkles" style="color: #c084fc;"></i> Automations &amp; Web Workflows</h2>
+              <p>Run autonomous browser &amp; desktop workflows (Canva presentations in Brave/Chrome, Focus Mode, custom macros).</p>
             </div>
-
-            <!-- Canvas Result Showcase -->
-            <div class="primitive-display-card">
-              <div class="prim-canvas-container">
-                <div class="prim-svg-render" id="prim-svg-display">
-                  <div class="text-muted" style="text-align: center;">
-                    <i class="fas fa-drafting-compass" style="font-size: 38px; color: var(--text-muted); margin-bottom: 12px;"></i>
-                    <p>Vector reproduction will render here in crisp SVG.</p>
-                  </div>
-                </div>
-              </div>
-
-              <div class="prim-metrics-bar">
-                <span>Shapes Rendered: <strong id="prim-shape-count-metric" style="color: var(--cyan);">0</strong></span>
-                <span>Optimization Time: <strong id="prim-time-metric" style="color: var(--emerald);">0s</strong></span>
-                <span>Engine: <strong>Hill-Climbing MSE</strong></span>
-              </div>
-
-              <div class="prim-actions-bar" id="prim-actions-bar" style="display: none;">
-                <button class="ide-action-btn primary" id="btn-download-svg"><i class="fas fa-download"></i> Download SVG</button>
-                <button class="ide-action-btn" id="btn-download-png"><i class="fas fa-image"></i> Download PNG</button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- ==========================================
-             VIEW 5: DIFFUSION AI IMAGE STUDIO
-             ========================================== -->
-        <section class="view-panel diffusion-view" id="view-diffusion">
-          <div class="section-title-group">
-            <h2><i class="fas fa-wand-magic-sparkles" style="color: #a855f7;"></i> Anime & Diffusion Art Studio</h2>
-            <p>Layered Anime Generation Pipeline: Prompt Guidance ➔ Anime Fine-Tunes ➔ Denoising & Shading ➔ Real-ESRGAN HD Upscaler</p>
+            <button class="ide-action-btn" id="btn-refresh-automations"><i class="fas fa-sync-alt"></i> Refresh</button>
           </div>
 
-          <!-- Pipeline Stages Ribbon -->
-          <div style="display: flex; gap: 6px; margin-bottom: 16px; overflow-x: auto; padding-bottom: 4px; font-size: 11px;">
-            <span class="hud-chip" style="color: var(--cyan); border-color: rgba(56,189,248,0.3); background: rgba(56,189,248,0.06); padding: 4px 10px;">
-              <i class="fas fa-terminal"></i> 1. Prompt & Negative Filter
-            </span>
-            <span class="hud-chip" style="color: #a855f7; border-color: rgba(168,85,247,0.3); background: rgba(168,85,247,0.06); padding: 4px 10px;">
-              <i class="fas fa-layer-group"></i> 2. Anime Checkpoint (Anything / Counterfeit / AOM)
-            </span>
-            <span class="hud-chip" style="color: var(--emerald); border-color: rgba(52,211,153,0.3); background: rgba(52,211,153,0.06); padding: 4px 10px;">
-              <i class="fas fa-paint-brush"></i> 3. Composition & Cel-Shading
-            </span>
-            <span class="hud-chip" style="color: #ec4899; border-color: rgba(236,72,153,0.3); background: rgba(236,72,153,0.06); padding: 4px 10px;">
-              <i class="fas fa-gem"></i> 4. Real-ESRGAN 4× Polish
-            </span>
-          </div>
-
-          <div class="diffusion-workbench">
-            <div class="primitive-control-card">
-              <!-- Model Selection -->
-              <div class="diff-model-header">
-                <label style="font-size: 12px; color: var(--text-secondary); font-weight: 600;">Anime Diffusion Model</label>
-                <span id="diff-model-badge" class="badge-ready">Ready Offline</span>
-              </div>
-              <select class="input-styled" id="diff-model-select">
-                <option value="counterfeit-v3">Counterfeit V2.5/V3 (Sharp Linework & Anime Art)</option>
-                <option value="anything-v5">Anything V5 (Versatile Anime Style)</option>
-                <option value="abyss-orange-mix">AbyssOrangeMix 2/3 (Fantasy Anime Blend)</option>
-                <option value="sdxl-turbo">SDXL Turbo (Fast Base Draft Generator)</option>
-              </select>
-
-              <!-- Resolution & Steps -->
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                <div>
-                  <label style="font-size: 12px; color: var(--text-secondary);">Resolution</label>
-                  <select class="input-styled" id="diff-res-select">
-                    <option value="512x768" selected>512 × 768 (Anime Portrait 2:3)</option>
-                    <option value="512x512">512 × 512 (Square 1:1)</option>
-                    <option value="768x512">768 × 512 (Landscape 3:2)</option>
-                    <option value="1024x1024">1024 × 1024 (HD 1:1)</option>
-                  </select>
-                </div>
-                <div>
-                  <div class="control-slider-header" style="margin-bottom: 4px;">
-                    <span>Steps</span>
-                    <span id="diff-steps-val" style="color: var(--cyan); font-weight: 600;">20</span>
-                  </div>
-                  <input type="range" class="custom-range" id="diff-steps-slider" min="1" max="40" value="20">
-                </div>
-              </div>
-
-              <!-- Prompt Input -->
-              <div>
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                  <label style="font-size: 12px; color: var(--text-secondary); margin: 0;">Prompt (Ctrl+Enter to generate)</label>
-                  <button type="button" id="btn-enhance-prompt" class="ide-action-btn" style="padding: 2px 8px; font-size: 11px; background: rgba(168,85,247,0.12); color: #c084fc; border: 1px solid rgba(168,85,247,0.3); border-radius: 4px; cursor: pointer;">
-                    <i class="fas fa-wand-magic-sparkles"></i> Copilot AI Enhance
-                  </button>
-                </div>
-                <textarea class="input-styled" id="diff-prompt" rows="3" placeholder="1girl, silver hair, glowing blue eyes, elegant magical robes, cinematic lighting, masterpiece, 8k..."></textarea>
-                <div class="diff-style-chips" style="display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px;">
-                  <span class="style-chip" data-tag="cyberpunk, futuristic neon lighting, cyber katana">Cyberpunk</span>
-                  <span class="style-chip" data-tag="fantasy magical circle, glowing runic spells">Fantasy Magic</span>
-                  <span class="style-chip" data-tag="Makoto Shinkai style, radiant sky, fluffy clouds">Shinkai Sky</span>
-                  <span class="style-chip" data-tag="Studio Ghibli aesthetic, lush landscape, nostalgic">Ghibli Style</span>
-                  <span class="style-chip" data-tag="chibi, cute expressive, kawaii anime character">Chibi Kawaii</span>
-                  <span class="style-chip" data-tag="mecha armor, high-tech exosuit, particle effects">Mecha Sci-Fi</span>
-                </div>
-              </div>
-              
-              <!-- Negative Prompt -->
-              <div>
-                <label style="font-size: 12px; color: var(--text-secondary);">Negative Prompt</label>
-                <textarea class="input-styled" id="diff-neg-prompt" rows="2" placeholder="Blurry, low quality, bad anatomy, watermark">Blurry, low quality, bad anatomy, watermark</textarea>
-              </div>
-
-              <div style="display: flex; gap: 8px;">
-                <button class="btn-generate-prim" id="btn-gen-diffusion" style="flex: 1; background: linear-gradient(135deg, #7c3aed, #a855f7);" title="Generate Anime Art (Ctrl+Enter)">
-                  <i class="fas fa-magic"></i> Generate Anime Art
-                </button>
-                <button type="button" class="ide-action-btn" id="btn-diff-clear" style="padding: 10px 14px; border-color: rgba(255,255,255,0.12);" title="Reset Workbench">
-                  <i class="fas fa-rotate-left"></i>
-                </button>
-              </div>
-            </div>
-
-            <!-- Result Showcase -->
-            <div class="primitive-display-card">
-              <div class="prim-canvas-container" id="diff-result-container">
-                <div class="text-muted" style="text-align: center;">
-                  <i class="fas fa-image" style="font-size: 38px; color: var(--text-muted); margin-bottom: 12px;"></i>
-                  <p>Generated anime illustration will render here.</p>
-                </div>
-              </div>
-
-              <!-- Actions on Result -->
-              <div class="prim-actions-bar" id="diff-actions-bar" style="display: none; flex-wrap: wrap; gap: 8px;">
-                <div style="display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,0.06); padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.12);">
-                  <label style="font-size: 11px; color: var(--text-secondary); margin: 0;"><i class="fas fa-sliders-h"></i> Upscaler:</label>
-                  <select id="diff-upscaler-method" style="background: transparent; color: #fff; border: none; font-size: 11px; outline: none; cursor: pointer;">
-                    <option value="realesrgan" style="background: #1e1e2e;" selected>Real-ESRGAN Anime 4× (Crisp & Fast)</option>
-                    <option value="latent_diffusion" style="background: #1e1e2e;">Latent Diffusion (Anime Detail Resampler)</option>
-                  </select>
-                </div>
-                <button class="ide-action-btn primary" id="btn-upscale-diff" style="background: linear-gradient(135deg, #ec4899, #8b5cf6); color: #fff;">
-                  <i class="fas fa-wand-magic-sparkles"></i> Upscale Image
-                </button>
-                <button class="ide-action-btn" id="btn-download-diff"><i class="fas fa-download"></i> Download PNG</button>
-                <button class="ide-action-btn" id="btn-view-diff-fullscreen"><i class="fas fa-expand"></i> Fullscreen</button>
-                <button class="ide-action-btn" id="btn-diff-to-primitive"><i class="fas fa-shapes"></i> Vectorize in Primitive</button>
-                <button class="ide-action-btn primary" id="btn-diff-to-threed" style="background: linear-gradient(135deg, #0ea5e9, #6366f1); color: #fff;"><i class="fas fa-cube"></i> Convert to 3D Mesh</button>
-              </div>
-            </div>
-
-            <!-- Moved to Diffusion View: Studio Art History & Doodle Pad -->
-            <!-- Studio Art History Gallery -->
-              <div class="diff-history-section" id="diff-history-section" style="margin-top: 18px;">
-                <div class="diff-history-header" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-                  <span style="font-size: 12px; font-weight: 600; color: #fff;"><i class="fas fa-images" style="color: var(--cyan);"></i> Recent Studio Creations</span>
-                  <button class="btn-refresh-history" id="btn-refresh-diff-history" title="Refresh Gallery" style="background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 12px;"><i class="fas fa-sync-alt"></i></button>
-                </div>
-                <div class="diff-history-track" id="diff-history-track">
-                  <!-- Dynamically populated thumbnails -->
-                </div>
-              </div>
-
-              <!-- Interactive Canvas Doodle Pad (Sketch to Anime) -->
-              <div class="diff-doodle-section" id="diff-doodle-section" style="margin-top: 22px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.08);">
-                <div class="section-title-group" style="margin-bottom: 12px;">
-                  <h3 style="font-size: 14px; margin: 0 0 4px 0;"><i class="fas fa-paint-brush" style="color: #ec4899;"></i> Interactive Doodle Pad (Sketch to Anime)</h3>
-                  <p style="font-size: 11px; margin: 0; color: var(--text-muted);">Sketch a stick figure or layout below, then let Ciel synthesize high-quality anime artwork from your drawing!</p>
-                </div>
-                <div class="doodle-workbench" style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start;">
-                  <div class="doodle-canvas-card" style="background: rgba(0,0,0,0.3); padding: 10px; border-radius: var(--r-md); border: 1px solid rgba(255,255,255,0.08);">
-                    <canvas id="doodle-canvas" width="480" height="480" style="width: 100%; aspect-ratio: 1; background: #ffffff; border-radius: 6px; cursor: crosshair; display: block;"></canvas>
-                    <div class="doodle-toolbar" style="display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap;">
-                      <div style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-secondary);">
-                        <label>Color:</label>
-                        <input type="color" id="doodle-color" value="#000000" style="width: 24px; height: 24px; border: none; background: none; cursor: pointer; padding: 0;">
-                      </div>
-                      <div style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-secondary);">
-                        <label>Size:</label>
-                        <input type="range" id="doodle-size" min="2" max="32" value="6" style="width: 70px;">
-                      </div>
-                      <button class="ide-action-btn secondary" id="btn-doodle-eraser" style="padding: 2px 8px; font-size: 11px;"><i class="fas fa-eraser"></i> Eraser</button>
-                      <button class="ide-action-btn secondary" id="btn-doodle-clear" style="padding: 2px 8px; font-size: 11px;"><i class="fas fa-trash-alt"></i> Clear</button>
-                    </div>
-                  </div>
-                  <div class="doodle-controls-card" style="display: flex; flex-direction: column; gap: 8px;">
-                    <label style="font-size: 11px; color: var(--text-secondary); font-weight: 600;">Artwork Prompt for Doodle</label>
-                    <textarea class="textarea-styled" id="doodle-prompt" rows="4" placeholder="e.g. 1girl, silver hair, glowing blue eyes, anime cyberpunk city background, vibrant lighting, highly detailed"></textarea>
-                    <button class="ide-action-btn primary" id="btn-doodle-generate" style="background: linear-gradient(135deg, #ec4899, #8b5cf6); color: #fff; padding: 8px 14px; font-size: 12px; font-weight: 600; border-radius: 6px; border: none; cursor: pointer;">
-                      <i class="fas fa-wand-magic-sparkles"></i> Synthesize Anime from Doodle
-                    </button>
-                  </div>
-                </div>
-              </div>
-          </div>
-        </section>
-
-        <!-- ==========================================
-             VIEW 6: 3D MODEL STUDIO & MESH VIEWPORT
-             ========================================== -->
-        <section class="view-panel threed-view" id="view-threed">
-          <div class="section-title-group">
-            <h2><i class="fas fa-cube" style="color: #38bdf8;"></i> 3D Model Studio & Interactive Viewport</h2>
-            <p>Generate, reconstruct, and inspect procedural 3D meshes locally with Three.js WebGL (Export to OBJ, GLB, STL).</p>
-          </div>
-
-          <div class="threed-workbench">
-            <!-- Left Controls Sidebar -->
-            <div class="primitive-control-card">
-              <div class="diff-model-header">
-                <label style="font-size: 12px; color: var(--text-secondary); font-weight: 600;">3D Model Selection</label>
-                <span class="badge-ready" id="threed-engine-badge">Ready</span>
-              </div>
-              <select class="input-styled" id="threed-preset-select" style="cursor: pointer; font-weight: 600; padding: 9px 12px;">
-                <optgroup label="✨ AI Image-to-3D Reconstruction">
-                  <option value="volumetric">Option 1: 360° Anime Volumetric Figurine (Full Turnaround)</option>
-                  <option value="relief">Option 3: Local AI Depth Sculpting (Bas-Relief & Coin)</option>
-                </optgroup>
-                <optgroup label="⚙️ Procedural 3D Archetypes (Offline)">
-                  <option value="octagram" selected>Tensura Great Sage Octagram (8-Pointed Star)</option>
-                  <option value="crystal">Tensura Mana Crystal (Resonant Polyhedron)</option>
-                  <option value="sword">Cybernetic Mana Blade (Sword & Crossguard)</option>
-                  <option value="shield">Aegis Runic Guardian Shield (Convex Armor)</option>
-                  <option value="gear">Mechanical Involute Precision Gear (12T)</option>
-                  <option value="torus">Hyperbolic Sacred Mobius Torus (Twisted)</option>
-                  <option value="drone">Autonomous Scout Orb Drone (Sci-Fi Sphere)</option>
-                  <option value="terrain">Topological Heightfield Matrix (Wave Landscape)</option>
-                </optgroup>
-              </select>
-
-              <!-- Prompt Input -->
-              <div style="margin-top: 10px;">
-                <label style="font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; display: block;">Custom Directives / Prompt</label>
-                <input type="text" class="input-styled" id="threed-prompt-input" placeholder="e.g. crystal, cyber sword, aegis shield, gear, sacred octagram...">
-              </div>
-
-              <!-- Image Input for 2D to 3D Modes -->
-              <div id="threed-image-section" style="display: none; margin-top: 10px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                  <label style="font-size: 12px; color: var(--text-secondary); margin: 0; display: block;">Source 2D Artwork</label>
-                  <span id="threed-image-mode-badge" class="badge-ready" style="font-size: 10px; padding: 2px 6px;">Option 1: 360° Volumetric</span>
-                </div>
-                <input type="file" id="threed-file-input" accept="image/*" style="display: none;">
-                <div class="dropzone-box" id="threed-dropzone" style="padding: 12px; cursor: pointer;">
-                  <div id="threed-drop-prompt">
-                    <i class="fas fa-image" style="font-size: 20px; color: var(--cyan);"></i>
-                    <span style="font-size: 11px; color: var(--text-secondary); display: block; margin-top: 4px;">Click to load 2D image or drag anime creation here</span>
-                  </div>
-                  <img id="threed-img-preview" src="" alt="Preview" style="display: none; max-width: 100%; max-height: 90px; border-radius: 6px; margin: 0 auto; object-fit: contain;">
-                </div>
-                  <div class="threed-samples-row" style="display: flex; gap: 5px; margin-top: 6px; align-items: center; flex-wrap: wrap;">
-                    <span style="font-size: 10px; color: var(--text-muted);">Quick Samples:</span>
-                    <button type="button" class="style-chip threed-sample-btn" data-sample="mascot" style="font-size: 10px; padding: 2px 7px; cursor: pointer;">✦ Tensura Mascot</button>
-                    <button type="button" class="style-chip threed-sample-btn" data-sample="crest" style="font-size: 10px; padding: 2px 7px; cursor: pointer;">✦ Runic Crest</button>
-                  </div>
-                <!-- Sub-style selectors for 2D->3D -->
-                <div id="threed-relief-styles" style="margin-top: 8px; display: none;">
-                  <label style="font-size: 11px; color: var(--text-secondary); margin-bottom: 4px; display: block;">Sculpt Base Archetype</label>
-                  <select class="input-styled" id="threed-relief-style-select" style="font-size: 11px; padding: 4px 8px;">
-                    <option value="medallion" selected>Round Medallion / Commemorative Coin</option>
-                    <option value="plaque">Studio Plaque / Framed Relief</option>
-                    <option value="shield">Runic Aegis Curving Shield</option>
-                  </select>
-                </div>
-                <div id="threed-volumetric-options" style="margin-top: 8px; display: none;">
-                  <label style="font-size: 11px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; cursor: pointer;">
-                    <input type="checkbox" id="threed-pedestal-check" checked style="accent-color: var(--cyan);"> Include Tabletop Display Pedestal
+          <div class="settings-grid" style="margin-bottom: 18px;">
+            <div class="settings-card">
+              <div class="card-title"><i class="fas fa-desktop" style="color: #a855f7;"></i> Canva Presentation Automation</div>
+              <div style="display:flex; flex-direction:column; gap:10px; margin-top:8px;">
+                <label style="font-size:12px; color:var(--text-muted);">Presentation Topic
+                  <input type="text" id="canva-topic-input" class="ide-input" placeholder="e.g. AI Productivity in 2026" style="width:100%; margin-top:4px;" />
+                </label>
+                <div style="display:flex; gap:10px;">
+                  <label style="flex:1; font-size:12px; color:var(--text-muted);">Slides
+                    <input type="number" id="canva-slides-input" class="ide-input" value="8" min="3" max="20" style="width:100%; margin-top:4px;" />
+                  </label>
+                  <label style="flex:2; font-size:12px; color:var(--text-muted);">Visual Style (optional)
+                    <input type="text" id="canva-style-input" class="ide-input" placeholder="e.g. Modern dark minimal" style="width:100%; margin-top:4px;" />
                   </label>
                 </div>
-              </div>
-
-              <!-- Sliders -->
-              <div class="control-slider-group" style="margin-top: 12px;">
-                <div class="control-slider-header">
-                  <span>Model Scale</span>
-                  <span id="threed-scale-val" style="color: var(--cyan); font-weight: 600;">1.0x</span>
-                </div>
-                <input type="range" class="custom-range" id="threed-scale-slider" min="0.5" max="2.5" value="1.0" step="0.1">
-              </div>
-
-              <div class="control-slider-group">
-                <div class="control-slider-header">
-                  <span>Geometry Complexity / Facets</span>
-                  <span id="threed-complexity-val" style="color: var(--cyan); font-weight: 600;">6</span>
-                </div>
-                <input type="range" class="custom-range" id="threed-complexity-slider" min="3" max="32" value="6" step="1">
-              </div>
-
-              <!-- Shading & Material Style -->
-              <div style="margin-top: 10px;">
-                <label style="font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; display: block;">Material & Shader Style</label>
-                <div class="threed-materials-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
-                  <button type="button" class="mode-btn active threed-mat-btn" data-mat="runic-gold"><i class="fas fa-crown" style="color: #f6c453;"></i> <span>Runic Gold</span></button>
-                  <button type="button" class="mode-btn threed-mat-btn" data-mat="hologram-cyan"><i class="fas fa-wave-square" style="color: #67e8f9;"></i> <span>Cyan Hologram</span></button>
-                  <button type="button" class="mode-btn threed-mat-btn" data-mat="cyber-chrome"><i class="fas fa-gem" style="color: #a855f7;"></i> <span>Cyber Chrome</span></button>
-                  <button type="button" class="mode-btn threed-mat-btn" data-mat="clay-studio"><i class="fas fa-palette" style="color: #94a3b8;"></i> <span>Studio Clay</span></button>
-                </div>
-              </div>
-
-              <!-- Generate Action Button -->
-              <button class="btn-generate-prim" id="btn-gen-threed" style="margin-top: 16px; background: linear-gradient(135deg, #0ea5e9, #6366f1);">
-                <i class="fas fa-cube"></i> Generate 3D Model
-              </button>
-            </div>
-
-            <!-- Right 3D WebGL Canvas Display Card -->
-            <div class="primitive-display-card" style="position: relative; display: flex; flex-direction: column;">
-              <!-- Viewport Overlay Toolbar -->
-              <div class="threed-viewport-toolbar" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: rgba(10, 15, 30, 0.7); border-bottom: 1px solid rgba(255,255,255,0.08); z-index: 5;">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <button type="button" class="ide-action-btn" id="btn-threed-wireframe" title="Toggle Polygon Wireframe" style="padding: 4px 8px; font-size: 11px;"><i class="fas fa-border-all"></i> Wireframe</button>
-                  <button type="button" class="ide-action-btn" id="btn-threed-autorotate" title="Toggle Auto-Rotation" style="padding: 4px 8px; font-size: 11px;"><i class="fas fa-sync-alt"></i> Auto-Rotate</button>
-                  <button type="button" class="ide-action-btn" id="btn-threed-grid" title="Toggle Floor Grid" style="padding: 4px 8px; font-size: 11px;"><i class="fas fa-th"></i> Grid</button>
-                  <button type="button" class="ide-action-btn" id="btn-threed-reset-cam" title="Reset Camera View" style="padding: 4px 8px; font-size: 11px;"><i class="fas fa-video"></i> Reset View</button>
-                </div>
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="file" id="threed-model-upload-input" accept=".obj,.stl,.glb,.gltf" style="display: none;">
-                  <button type="button" class="ide-action-btn" id="btn-threed-upload" title="Import Local 3D File (.obj, .stl, .glb)" style="padding: 4px 8px; font-size: 11px;"><i class="fas fa-upload"></i> Import Model</button>
-                </div>
-              </div>
-
-              <!-- Three.js Canvas Stage -->
-              <div id="threed-canvas-container" style="flex: 1; width: 100%; min-height: 420px; position: relative; background: radial-gradient(circle at center, #0f172a 0%, #060913 100%); overflow: hidden; border-radius: 0 0 8px 8px;">
-                <canvas id="threed-canvas" style="width: 100%; height: 100%; display: block; outline: none; cursor: grab;"></canvas>
-                <!-- Loading Overlay -->
-                <div id="threed-loading-overlay" style="display: none; position: absolute; inset: 0; background: rgba(6,9,19,0.85); flex-direction: column; align-items: center; justify-content: center; gap: 12px; z-index: 10;">
-                  <div style="width: 48px; height: 48px; border: 3px solid rgba(56,189,248,0.25); border-top-color: var(--cyan); border-radius: 50%; animation: spin 0.8s linear infinite;"></div>
-                  <span style="font-size: 13px; color: #fff; font-weight: 600;">Generating 3D Geometry...</span>
-                </div>
-              </div>
-
-              <!-- Mesh Metrics Bar -->
-              <div class="prim-metrics-bar">
-                <span>Model: <strong id="threed-metric-name" style="color: var(--cyan);">Tensura Mana Crystal</strong></span>
-                <span>Vertices: <strong id="threed-metric-verts" style="color: var(--emerald);">0</strong></span>
-                <span>Polygons: <strong id="threed-metric-faces" style="color: #f59e0b;">0</strong></span>
-                <span>Bounds: <strong id="threed-metric-bounds">0x0x0</strong></span>
-              </div>
-
-              <!-- Export & Chat Action Bar -->
-              <div class="prim-actions-bar" id="threed-actions-bar" style="display: flex; flex-wrap: wrap; gap: 8px;">
-                <button class="ide-action-btn primary" id="btn-threed-dl-obj" style="background: linear-gradient(135deg, #0284c7, #2563eb); color: #fff;"><i class="fas fa-download"></i> Download Wavefront OBJ</button>
-                <button class="ide-action-btn" id="btn-threed-dl-stl"><i class="fas fa-cube"></i> Download STL (3D Print)</button>
-                <button class="ide-action-btn" id="btn-threed-dl-glb" style="display: none;"><i class="fas fa-file-export"></i> Download GLB</button>
-                <button class="ide-action-btn" id="btn-threed-discuss"><i class="fas fa-comment-dots"></i> Discuss Geometry with Ciel</button>
+                <button class="ide-action-btn primary" id="btn-run-canva-auto">
+                  <i class="fas fa-play"></i> Build in Canva (Brave/Chrome)
+                </button>
               </div>
             </div>
+
+            <div class="settings-card">
+              <div class="card-title"><i class="fas fa-plus-circle" style="color: var(--cyan);"></i> Save New Automation Routine</div>
+              <div style="display:flex; flex-direction:column; gap:10px; margin-top:8px;">
+                <label style="font-size:12px; color:var(--text-muted);">Routine Name
+                  <input type="text" id="new-auto-name" class="ide-input" placeholder="e.g. Morning Workspace Setup" style="width:100%; margin-top:4px;" />
+                </label>
+                <label style="font-size:12px; color:var(--text-muted);">Action Prompt / Steps
+                  <textarea id="new-auto-prompt" class="ide-input" rows="2" placeholder="e.g. Enable focus mode and open Gmail in Brave" style="width:100%; margin-top:4px; resize:vertical;"></textarea>
+                </label>
+                <button class="ide-action-btn" id="btn-save-automation">
+                  <i class="fas fa-save"></i> Save Routine
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="tasks-grid" id="automations-grid">
+            <!-- Populated dynamically from /api/automations -->
           </div>
         </section>
 
         <!-- ==========================================
-             VIEW 7: MEMORY & KNOWLEDGE VAULT
+             VIEW 4: MEMORY & KNOWLEDGE VAULT
              ========================================== -->
         <section class="view-panel memory-view" id="view-memory">
           <div class="tasks-header">
@@ -1001,7 +639,7 @@
                   <label style="flex:1; font-size:12px; color:var(--text-muted);">Default Mode
                     <select id="profile-default-mode" class="ide-input" style="width:100%; margin-top:4px;">
                       <option value="executive">Executive</option>
-                      <option value="engineer">Engineer</option>
+                      <option value="operator">Operator (Automation)</option>
                       <option value="study">Study</option>
                       <option value="companion">Companion</option>
                     </select>
@@ -1015,7 +653,7 @@
                   </label>
                 </div>
                 <label style="font-size:12px; color:var(--text-muted);">Custom Instructions
-                  <textarea id="profile-custom-instructions" class="ide-input" rows="3" placeholder="e.g., Prefer Python over Node, summarize PRs in bullet points..." style="width:100%; margin-top:4px; resize:vertical;"></textarea>
+                  <textarea id="profile-custom-instructions" class="ide-input" rows="3" placeholder="e.g., Always open links in Brave, build Canva decks with clean minimalist slides..." style="width:100%; margin-top:4px; resize:vertical;"></textarea>
                 </label>
                 <div style="display:flex; align-items:center; gap:10px;">
                   <button class="ide-action-btn" id="btn-save-profile">
@@ -1239,29 +877,9 @@
     </div>
   </div>
 
-  <!-- Fullscreen Image Modal -->
-  <div class="modal-overlay" id="image-modal">
-    <div style="position: relative; max-width: 90vw; max-height: 90vh;">
-      <div style="position: absolute; top: -45px; right: 0; display: flex; gap: 8px; z-index: 10;">
-        <button class="ide-action-btn primary" id="btn-download-modal" style="padding: 6px 14px; font-size: 13px;">
-          <i class="fas fa-download"></i> Download
-        </button>
-        <button class="btn-icon-square" id="btn-close-img-modal" style="background: rgba(0,0,0,0.8); color: #fff;">
-          <i class="fas fa-times"></i>
-        </button>
-      </div>
-      <img id="image-modal-src" src="" alt="Fullscreen Preview" style="max-width: 100%; max-height: 85vh; border-radius: 12px; box-shadow: 0 0 30px rgba(0,0,0,0.9);">
-    </div>
-  </div>
-
   <!-- Toast Notification Stack -->
   <div class="toast-container" id="toast-container"></div>
 
-  <!-- Three.js 3D WebGL Engine & Loaders (Local Offline Bundle) -->
-  <script src="/static/js/vendor/three.min.js?v={{ version }}"></script>
-  <script src="/static/js/vendor/OrbitControls.js?v={{ version }}"></script>
-  <script src="/static/js/vendor/OBJLoader.js?v={{ version }}"></script>
-  <script src="/static/js/threed-studio.js?v={{ version }}"></script>
   <!-- Thinking Orbs 2D Particle Engine (Jakub Antalik) -->
   <script src="/static/js/thinking-orbs.js?v={{ version }}"></script>
   <!-- Application Script -->

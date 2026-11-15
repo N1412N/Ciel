@@ -31,25 +31,7 @@
     currentAudio: null,
     isGenerating: false,
 
-    tasks: [],
-    imageModels: [],
-    selectedImageModel: 'counterfeit-v3',
-    primitive: {
-      imagePath: '',
-      imageB64: '',
-      mode: 'combo',
-      numShapes: 50,
-      alpha: 0.55,
-      asyncTask: false,
-      svgContent: '',
-      pngPath: '',
-      svgPath: ''
-    },
-    diffusion: {
-      imagePath: '',
-      imageUrl: '',
-      imageB64: ''
-    }
+    tasks: []
   };
 
   let abortController = null;
@@ -787,154 +769,6 @@
     }
   }
 
-  // ─── DIFFUSION STUDIO HISTORY & DOODLE SUITE ───
-  async function loadDiffusionHistory() {
-    const track = $('diff-history-track');
-    if (!track) return;
-    try {
-      const res = await fetch('/api/diffusion/history');
-      if (!res.ok) return;
-      const data = await res.json();
-      const images = data.images || [];
-      if (!images.length) {
-        track.innerHTML = '<span style="font-size: 11px; color: var(--text-muted); padding: 10px;">No artworks generated yet.</span>';
-        return;
-      }
-      track.innerHTML = images.map(img => `
-        <div class="diff-history-card" title="${img.filename} (${img.timestamp})" onclick="selectHistoryImage('${img.url}', '${img.filename}')">
-          <img src="${img.url}" loading="lazy" alt="Generated Artwork" />
-        </div>
-      `).join('');
-    } catch (e) {
-      console.warn('[DiffHistory] Error:', e);
-    }
-  }
-
-  window.selectHistoryImage = function(url, filename) {
-    state.diffusion.imageUrl = url;
-    state.diffusion.imagePath = filename;
-    const container = $('diff-result-container');
-    if (container) {
-      container.innerHTML = `<img src="${url}" alt="Selected Creation" style="max-width: 100%; max-height: 480px; object-fit: contain; border-radius: var(--r-md); box-shadow: 0 0 24px rgba(0,0,0,0.6);" />`;
-    }
-    const actions = $('diff-actions-bar');
-    if (actions) actions.style.display = 'flex';
-    document.querySelectorAll('.diff-history-card').forEach(c => {
-      c.classList.toggle('active', c.querySelector('img') && c.querySelector('img').src.includes(filename));
-    });
-    showToast('Loaded: ' + filename, 'info');
-  };
-
-  // Interactive HTML5 Doodle Canvas
-  let doodleCtx = null;
-  let isDoodling = false;
-  let doodleIsEraser = false;
-
-  function initDoodleCanvas() {
-    const canvas = $('doodle-canvas');
-    if (!canvas) return;
-    doodleCtx = canvas.getContext('2d');
-    
-    // Fill white background
-    doodleCtx.fillStyle = '#ffffff';
-    doodleCtx.fillRect(0, 0, canvas.width, canvas.height);
-
-    function getDoodlePos(e) {
-      const rect = canvas.getBoundingClientRect();
-      const scaleX = canvas.width / rect.width;
-      const scaleY = canvas.height / rect.height;
-      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-      return {
-        x: (clientX - rect.left) * scaleX,
-        y: (clientY - rect.top) * scaleY
-      };
-    }
-
-    function startDoodle(e) {
-      e.preventDefault();
-      isDoodling = true;
-      const pos = getDoodlePos(e);
-      doodleCtx.beginPath();
-      doodleCtx.moveTo(pos.x, pos.y);
-    }
-
-    function drawDoodle(e) {
-      if (!isDoodling) return;
-      e.preventDefault();
-      const pos = getDoodlePos(e);
-      const color = doodleIsEraser ? '#ffffff' : ($('doodle-color') ? $('doodle-color').value : '#000000');
-      const size = $('doodle-size') ? parseInt($('doodle-size').value, 10) : 6;
-
-      doodleCtx.strokeStyle = color;
-      doodleCtx.lineWidth = size;
-      doodleCtx.lineCap = 'round';
-      doodleCtx.lineJoin = 'round';
-      doodleCtx.lineTo(pos.x, pos.y);
-      doodleCtx.stroke();
-    }
-
-    function stopDoodle() {
-      isDoodling = false;
-    }
-
-    canvas.addEventListener('mousedown', startDoodle);
-    canvas.addEventListener('mousemove', drawDoodle);
-    canvas.addEventListener('mouseup', stopDoodle);
-    canvas.addEventListener('mouseleave', stopDoodle);
-
-    canvas.addEventListener('touchstart', startDoodle, { passive: false });
-    canvas.addEventListener('touchmove', drawDoodle, { passive: false });
-    canvas.addEventListener('touchend', stopDoodle);
-
-    if ($('btn-doodle-eraser')) {
-      $('btn-doodle-eraser').addEventListener('click', () => {
-        doodleIsEraser = !doodleIsEraser;
-        $('btn-doodle-eraser').classList.toggle('active', doodleIsEraser);
-      });
-    }
-
-    if ($('btn-doodle-clear')) {
-      $('btn-doodle-clear').addEventListener('click', () => {
-        doodleCtx.fillStyle = '#ffffff';
-        doodleCtx.fillRect(0, 0, canvas.width, canvas.height);
-        showToast('Doodle canvas cleared', 'info');
-      });
-    }
-
-    if ($('btn-doodle-generate')) {
-      $('btn-doodle-generate').addEventListener('click', async () => {
-        const promptInput = $('doodle-prompt');
-        const prompt = (promptInput ? promptInput.value : '').trim() || 'anime character, vibrant lighting, masterpiece';
-        const model = $('diff-model-select') ? $('diff-model-select').value : 'counterfeit-v3';
-        const b64 = canvas.toDataURL('image/png');
-
-        showToast('Synthesizing anime illustration from doodle...', 'info');
-        setCoreState('solving');
-
-        try {
-          const res = await fetch('/api/diffusion/doodle', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ doodle_b64: b64, prompt, image_model: model })
-          });
-          const data = await res.json();
-          setCoreState('breathing');
-          if (data.status === 'success' && data.url) {
-            showToast('Artwork synthesized successfully!', 'success');
-            selectHistoryImage(data.url, data.filename);
-            loadDiffusionHistory();
-          } else {
-            showToast(data.message || 'Generation failed', 'error');
-          }
-        } catch (e) {
-          setCoreState('breathing');
-          showToast('Doodle synthesis error: ' + e, 'error');
-        }
-      });
-    }
-  }
-
   function initThinkingOrb() {
     const canvas = $('ciel-core-canvas');
     if (!canvas || typeof ThinkingOrb === 'undefined') return;
@@ -1014,11 +848,9 @@
 
     // Breadcrumb Update
     const titles = {
-      chat: { title: 'Chat & Copilot', icon: 'fa-comment-dots' },
+      chat: { title: 'Personal Automation Chat', icon: 'fa-comment-dots' },
       tasks: { title: 'Autonomous Tasks', icon: 'fa-bolt' },
-      primitive: { title: 'Primitive Geometric Studio', icon: 'fa-shapes' },
-      diffusion: { title: 'AI Image Diffusion', icon: 'fa-palette' },
-      threed: { title: '3D Model Studio & Mesh Viewport', icon: 'fa-cube' },
+      automations: { title: 'Automations & Canva Workflows', icon: 'fa-wand-magic-sparkles' },
       memory: { title: 'Knowledge Vault', icon: 'fa-brain' },
       settings: { title: 'System HUD & Settings', icon: 'fa-sliders-h' }
     };
@@ -1028,10 +860,7 @@
 
     // View specific hooks
     if (viewName === 'tasks') loadTasks();
-    if (viewName === 'diffusion') loadDiffusionModels();
-    if (viewName === 'threed') {
-      if (typeof window.init3DStudio === 'function') setTimeout(window.init3DStudio, 100);
-    }
+    if (viewName === 'automations') loadAutomations();
     if (viewName === 'memory') loadMemories();
     if (viewName === 'settings') loadSettingsInfo();
 
@@ -1040,9 +869,7 @@
       const viewStateMap = {
         chat: 'breathing',
         tasks: 'working',
-        primitive: 'shaping',
-        diffusion: 'shaping',
-        threed: 'shaping',
+        automations: 'shaping',
         memory: 'connecting',
         settings: 'weaving'
       };
@@ -1246,15 +1073,22 @@
     }
 
     // Expand slash-command shortcuts
-    const slashExpansions = {
-      '/brief': 'Give me a concise status briefing of my current workspace, active tasks, and recent files.',
-      '/screen': 'Take a screenshot of my screen and summarize what I am currently working on.',
-      '/fix': 'Check the current workspace for errors or failing tests and propose or apply a fix.',
-      '/focus': 'Switch to a distraction-free focus check-in: what is the single highest-priority task right now?'
-    };
-    const lowerCmd = text.toLowerCase();
-    if (slashExpansions[lowerCmd]) {
-      text = slashExpansions[lowerCmd];
+    if (/^\/canva\s+/i.test(text)) {
+      const topic = text.replace(/^\/canva\s+/i, '').trim();
+      text = `Create a Canva presentation about ${topic}`;
+    } else if (/^\/automate\s+/i.test(text)) {
+      const goal = text.replace(/^\/automate\s+/i, '').trim();
+      text = `Automate this workflow for me: ${goal}`;
+    } else {
+      const slashExpansions = {
+        '/brief': 'Summarize my active tasks and check workstation system telemetry.',
+        '/screen': 'Take a screenshot of my screen and summarize what I am currently working on.',
+        '/focus': 'enable focus mode'
+      };
+      const lowerCmd = text.toLowerCase();
+      if (slashExpansions[lowerCmd]) {
+        text = slashExpansions[lowerCmd];
+      }
     }
 
     input.value = '';
@@ -2090,566 +1924,87 @@
     }
   }
 
-  // --- PRIMITIVE GEOMETRIC ART STUDIO (fogleman/primitive) ---
-  function setupPrimitiveStudio() {
-    $$('.mode-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        $$('.mode-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        state.primitive.mode = btn.dataset.mode;
-      });
-    });
-
-    const shapesSlider = $('prim-shapes-slider');
-    const shapesVal = $('prim-shapes-val');
-    shapesSlider.addEventListener('input', () => {
-      shapesVal.textContent = shapesSlider.value;
-      state.primitive.numShapes = parseInt(shapesSlider.value, 10);
-    });
-
-    const alphaSlider = $('prim-alpha-slider');
-    const alphaVal = $('prim-alpha-val');
-    alphaSlider.addEventListener('input', () => {
-      alphaVal.textContent = alphaSlider.value;
-      state.primitive.alpha = parseFloat(alphaSlider.value);
-    });
-
-    const dropzone = $('prim-dropzone');
-    const fileInput = $('prim-file-input');
-
-    dropzone.addEventListener('click', () => fileInput.click());
-    fileInput.addEventListener('change', (e) => handlePrimitiveFile(e.target.files[0]));
-
-    dropzone.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      dropzone.classList.add('dragover');
-    });
-    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
-    dropzone.addEventListener('drop', (e) => {
-      e.preventDefault();
-      dropzone.classList.remove('dragover');
-      if (e.dataTransfer.files.length) {
-        handlePrimitiveFile(e.dataTransfer.files[0]);
-      }
-    });
-
-    $$('.preset-chip').forEach(chip => {
-      chip.addEventListener('click', () => {
-        const path = chip.dataset.path;
-        state.primitive.imagePath = path;
-        state.primitive.imageB64 = '';
-        $('prim-preview-thumb').src = path;
-        $('prim-preview-thumb').style.display = 'block';
-        $('prim-drop-prompt').style.display = 'none';
-        showToast('Loaded preset: ' + chip.textContent, 'info');
-      });
-    });
-
-    $('btn-gen-primitive').addEventListener('click', generatePrimitiveArt);
-
-    $('btn-download-svg').addEventListener('click', () => {
-      if (!state.primitive.svgContent) {
-        showToast('No vector SVG to download.', 'warning');
-        return;
-      }
-      const fn = `primitive_${state.primitive.mode || 'shapes'}_${Date.now()}.svg`;
-      triggerDownload(state.primitive.svgContent, fn, {
-        svg_content: state.primitive.svgContent
-      });
-    });
-
-    $('btn-download-png').addEventListener('click', () => {
-      if (!state.primitive.pngPath) {
-        showToast('No PNG to download.', 'warning');
-        return;
-      }
-      const fn = `primitive_${state.primitive.mode || 'shapes'}_${Date.now()}.png`;
-      triggerDownload(state.primitive.pngPath, fn, {
-        filename: state.primitive.pngPath
-      });
-    });
-  }
-
-  function handlePrimitiveFile(file) {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const b64 = e.target.result;
-      state.primitive.imageB64 = b64;
-      state.primitive.imagePath = '';
-      $('prim-preview-thumb').src = b64;
-      $('prim-preview-thumb').style.display = 'block';
-      $('prim-drop-prompt').style.display = 'none';
-      showToast('Image uploaded: ' + file.name, 'success');
-    };
-    reader.readAsDataURL(file);
-  }
-
-  async function generatePrimitiveArt() {
-    if (!state.primitive.imagePath && !state.primitive.imageB64) {
-      showToast('Please select or upload an image first.', 'warning');
-      return;
-    }
-
-    const genBtn = $('btn-gen-primitive');
-    genBtn.disabled = true;
-    genBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Generating Primitives...';
-    setCoreState('thinking');
-
+  // --- AUTOMATION WORKFLOWS & CANVA OPERATOR ---
+  async function loadAutomations() {
+    const grid = $('automations-grid');
+    if (!grid) return;
     try {
-      const payload = {
-        image_path: state.primitive.imagePath,
-        image_base64: state.primitive.imageB64,
-        mode: state.primitive.mode,
-        num_shapes: state.primitive.numShapes,
-        alpha: state.primitive.alpha,
-        async_task: state.primitive.asyncTask
-      };
-
-      const res = await fetch('/api/primitive/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
+      const res = await fetch('/api/automations');
       const data = await res.json();
-      if (!res.ok || data.status === 'error') {
-        throw new Error(data.message || 'Generation failed');
-      }
+      const items = data.automations || [];
+      grid.innerHTML = items.map(a => `
+        <div class="task-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <span style="font-weight:700; color:#fff;"><i class="fas ${escapeHtml(a.icon || 'fa-robot')}" style="color:var(--cyan); margin-right:6px;"></i>${escapeHtml(a.name)}</span>
+            <span class="badge-ready" style="font-size:10px;">${escapeHtml((a.category || 'custom').toUpperCase())}</span>
+          </div>
+          <p style="font-size:12px; color:var(--text-muted); margin-bottom:12px;">${escapeHtml(a.description || a.prompt)}</p>
+          <div style="display:flex; gap:8px;">
+            <button class="ide-action-btn primary btn-run-auto" data-prompt="${escapeHtml(a.prompt)}" data-id="${escapeHtml(a.id)}">
+              <i class="fas fa-play"></i> Run
+            </button>
+            ${!a.builtin ? `<button class="ide-action-btn btn-del-auto" data-id="${escapeHtml(a.id)}"><i class="fas fa-trash"></i></button>` : ''}
+          </div>
+        </div>
+      `).join('');
 
-      state.primitive.svgContent = data.svg_content || '';
-      state.primitive.svgPath = data.svg_path || '';
-      state.primitive.pngPath = data.png_path || '';
-
-      const renderBox = $('prim-svg-display');
-      renderBox.innerHTML = data.svg_content || `<img src="${data.png_path}" alt="Primitive result">`;
-
-      $('prim-shape-count-metric').textContent = data.num_shapes || state.primitive.numShapes;
-      $('prim-time-metric').textContent = (data.duration_seconds || 1.2) + 's';
-      $('prim-actions-bar').style.display = 'flex';
-
-      showToast('Primitive Art Generated Successfully!', 'success');
-      playAudioChime();
-    } catch (err) {
-      showToast('Primitive generation error: ' + err.message, 'error');
-    } finally {
-      genBtn.disabled = false;
-      genBtn.innerHTML = '<i class="fas fa-play"></i> Generate Geometric Art';
-      setCoreState('idle');
-    }
-  }
-
-  // --- DIFFUSION AI IMAGE STUDIO (with Model Selector) ---
-  async function loadDiffusionModels() {
-    try {
-      const res = await fetch('/api/image-models');
-      const data = await res.json();
-      const models = data.models || [];
-      state.imageModels = models;
-
-      const sel = $('diff-model-select');
-      sel.innerHTML = '';
-
-      models.forEach(m => {
-        const opt = document.createElement('option');
-        opt.value = m.key;
-        opt.textContent = `${m.label} [${m.badge}]`;
-        if (m.key === state.selectedImageModel) opt.selected = true;
-        sel.appendChild(opt);
-      });
-
-      updateSelectedDiffusionModel(sel.value);
-    } catch (e) {
-      console.warn('Image models load error:', e);
-    }
-  }
-
-  function updateSelectedDiffusionModel(modelKey) {
-    state.selectedImageModel = modelKey;
-    const modelObj = state.imageModels.find(m => m.key === modelKey);
-    const badge = $('diff-model-badge');
-    const stepsSlider = $('diff-steps-slider');
-    const stepsVal = $('diff-steps-val');
-
-    if (modelObj) {
-      badge.textContent = modelObj.badge;
-      badge.className = modelObj.downloaded ? 'badge-ready' : 'badge-download';
-      stepsSlider.value = modelObj.default_steps || 20;
-      stepsVal.textContent = stepsSlider.value;
-    }
-  }
-
-  function setupDiffusionStudio() {
-    if ($('diff-model-select')) {
-      $('diff-model-select').addEventListener('change', (e) => {
-        updateSelectedDiffusionModel(e.target.value);
-      });
-    }
-
-    if ($('diff-steps-slider')) {
-      $('diff-steps-slider').addEventListener('input', (e) => {
-        if ($('diff-steps-val')) $('diff-steps-val').textContent = e.target.value;
-      });
-    }
-
-    // Dynamic Upscaler Button label and icon
-    const upscalerMethodSel = $('diff-upscaler-method');
-    const updateUpscaleBtnLabel = () => {
-      const upBtn = $('btn-upscale-diff');
-      if (!upBtn) return;
-      const method = upscalerMethodSel ? upscalerMethodSel.value : 'realesrgan';
-      if (method === 'latent_diffusion') {
-        upBtn.innerHTML = '<i class="fas fa-wand-magic-sparkles"></i> Refine & Upscale 2× (Latent Diffusion)';
-      } else {
-        upBtn.innerHTML = '<i class="fas fa-wand-magic-sparkles"></i> Upscale 4× (Real-ESRGAN HD)';
-      }
-    };
-    if (upscalerMethodSel) {
-      upscalerMethodSel.addEventListener('change', updateUpscaleBtnLabel);
-      updateUpscaleBtnLabel();
-    }
-
-    // Real-ESRGAN / Latent Diffusion Anime Upscale Button
-    if ($('btn-upscale-diff')) {
-      $('btn-upscale-diff').addEventListener('click', async () => {
-        if (!state.diffusion.imageUrl && !state.diffusion.imagePath) {
-          showToast('Please generate an image first before upscaling.', 'warning');
-          return;
-        }
-
-        const upBtn = $('btn-upscale-diff');
-        const method = upscalerMethodSel ? upscalerMethodSel.value : 'realesrgan';
-        const isLatent = method === 'latent_diffusion';
-
-        upBtn.disabled = true;
-        upBtn.innerHTML = isLatent
-          ? '<i class="fas fa-spinner fa-spin"></i> Refining Details (Latent Diffusion)...'
-          : '<i class="fas fa-spinner fa-spin"></i> Upscaling 4× (Real-ESRGAN HD)...';
-        setCoreState('thinking');
-        showToast(isLatent ? 'Refining details with Latent Diffusion Resampler...' : 'Running Real-ESRGAN Anime Super-Resolution...', 'info');
-
-        const container = $('diff-result-container');
-        const previousImageHtml = container ? container.innerHTML : '';
-        if (container) {
-          container.innerHTML = `
-            <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 40px; text-align: center;">
-              <div style="width: 52px; height: 52px; border: 3px solid rgba(236,72,153,0.25); border-top-color: #ec4899; border-radius: 50%; animation: spin 0.8s linear infinite;"></div>
-              <div style="font-weight: 600; font-size: 15px; color: #fff;">${isLatent ? 'Latent Diffusion Resampling (2×)...' : 'Real-ESRGAN Anime 4× Neural Upscaling...'}</div>
-              <div style="font-size: 12px; color: var(--text-secondary);">Synthesizing high-frequency anime linework & crisp cel-shading</div>
-            </div>
-          `;
-        }
-
-        try {
-          const res = await fetch('/api/upscale-image', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              filename: state.diffusion.imagePath,
-              image_url: state.diffusion.imageUrl,
-              scale: isLatent ? 2 : 4,
-              upscaler: method,
-              prompt: $('diff-prompt') ? $('diff-prompt').value : '',
-              negative_prompt: $('diff-neg-prompt') ? $('diff-neg-prompt').value : '',
-              image_model: $('diff-model-select') ? $('diff-model-select').value : 'counterfeit-v3'
-            })
-          });
-          const data = await res.json();
-          if (!res.ok || data.status === 'error') {
-            throw new Error(data.message || 'Upscaling failed');
+      grid.querySelectorAll('.btn-run-auto').forEach(btn => {
+        btn.addEventListener('click', () => {
+          let p = btn.dataset.prompt || '';
+          if (p.includes('{topic}')) {
+            const topic = ($('canva-topic-input')?.value || '').trim() || prompt('Presentation topic:');
+            if (!topic) return;
+            p = p.replace('{topic}', topic);
           }
-
-          state.diffusion.imageUrl = data.image_url;
-          state.diffusion.imagePath = data.filename;
-          if (data.image_b64) state.diffusion.imageB64 = data.image_b64;
-
-          if (container) {
-            container.innerHTML = `<img src="${data.image_url}" alt="Upscaled Anime Artwork" style="max-width: 100%; max-height: 440px; border-radius: 8px; box-shadow: var(--shadow-md); cursor: zoom-in;" title="Click to view full size">`;
-          }
-
-          showToast(data.message || `Enhanced & Upscaled to ${data.dimensions || '4×'} HD!`, 'success');
-          playAudioChime();
-        } catch (err) {
-          showToast('Upscale error: ' + err.message, 'error');
-          if (container && previousImageHtml) {
-            container.innerHTML = previousImageHtml;
-          }
-        } finally {
-          upBtn.disabled = false;
-          updateUpscaleBtnLabel();
-          setCoreState('idle');
-        }
-      });
-    }
-
-    // Copilot AI Enhance Prompt Button
-    if ($('btn-enhance-prompt')) {
-      $('btn-enhance-prompt').addEventListener('click', async () => {
-        const promptInput = $('diff-prompt');
-        if (!promptInput) return;
-        const raw = (promptInput.value || '').trim();
-
-        const btn = $('btn-enhance-prompt');
-        btn.disabled = true;
-        const originalText = btn.innerHTML;
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Enhancing...';
-
-        try {
-          const res = await fetch('/api/enhance-prompt', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ prompt: raw || '1girl, anime heroine' })
-          });
-          const data = await res.json();
-          if (data.status === 'success' && data.enhanced_prompt) {
-            promptInput.value = data.enhanced_prompt;
-            showToast('Prompt expanded with Copilot AI!', 'success');
-          } else {
-            showToast(data.message || 'Failed to enhance prompt', 'warning');
-          }
-        } catch (err) {
-          showToast('Enhance prompt failed: ' + err.message, 'error');
-        } finally {
-          btn.disabled = false;
-          btn.innerHTML = originalText;
-        }
-      });
-    }
-
-    // Quick Anime Style Chips
-    $$('.diff-style-chips .style-chip').forEach(chip => {
-      chip.addEventListener('click', () => {
-        const tag = chip.getAttribute('data-tag');
-        const input = $('diff-prompt');
-        if (!tag || !input) return;
-        const current = input.value.trim();
-        if (!current) {
-          input.value = tag;
-        } else if (!current.toLowerCase().includes(tag.toLowerCase())) {
-          input.value = current + ', ' + tag;
-        }
-        showToast(`Added style: ${chip.textContent.trim()}`, 'info');
-        input.focus();
-      });
-    });
-
-    // Reset / Clear Workbench Button
-    if ($('btn-diff-clear')) {
-      $('btn-diff-clear').addEventListener('click', () => {
-        if ($('diff-prompt')) $('diff-prompt').value = '';
-        state.diffusion.imageUrl = '';
-        state.diffusion.imagePath = '';
-        state.diffusion.imageB64 = '';
-        const container = $('diff-result-container');
-        if (container) {
-          container.innerHTML = `
-            <div class="text-muted" style="text-align: center;">
-              <i class="fas fa-image" style="font-size: 38px; color: var(--text-muted); margin-bottom: 12px;"></i>
-              <p>Generated anime illustration will render here.</p>
-            </div>
-          `;
-        }
-        if ($('diff-actions-bar')) $('diff-actions-bar').style.display = 'none';
-        showToast('Image studio workbench reset.', 'info');
-      });
-    }
-
-    // Keyboard shortcut (Ctrl+Enter) on prompt textarea
-    if ($('diff-prompt')) {
-      $('diff-prompt').addEventListener('keydown', (e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-          e.preventDefault();
-          generateDiffusionImage();
-        }
-      });
-    }
-
-    // Click on canvas image opens Fullscreen Modal
-    if ($('diff-result-container')) {
-      $('diff-result-container').addEventListener('click', (e) => {
-        if (e.target && e.target.tagName === 'IMG' && state.diffusion.imageUrl) {
-          if ($('image-modal-src')) $('image-modal-src').src = state.diffusion.imageUrl;
-          if ($('image-modal')) $('image-modal').classList.add('active');
-        }
-      });
-    }
-
-    // Generate Button
-    if ($('btn-gen-diffusion')) {
-      $('btn-gen-diffusion').addEventListener('click', generateDiffusionImage);
-    }
-
-    // Download Button
-    if ($('btn-download-diff')) {
-      $('btn-download-diff').addEventListener('click', () => {
-        if (!state.diffusion.imageUrl) {
-          showToast('No generated image to download.', 'warning');
-          return;
-        }
-        const ext = state.diffusion.imagePath ? state.diffusion.imagePath.split('.').pop() : 'png';
-        const fn = `ciel_${state.selectedImageModel || 'anime'}_${Date.now()}.${ext}`;
-        triggerDownload(state.diffusion.imageUrl, fn, {
-          filename: state.diffusion.imagePath,
-          image_b64: state.diffusion.imageB64
+          switchView('chat');
+          sendChatMessage(p);
         });
       });
-    }
 
-    // Fullscreen View
-    if ($('btn-view-diff-fullscreen')) {
-      $('btn-view-diff-fullscreen').addEventListener('click', () => {
-        if (!state.diffusion.imageUrl) return;
-        if ($('image-modal-src')) $('image-modal-src').src = state.diffusion.imageUrl;
-        if ($('image-modal')) $('image-modal').classList.add('active');
+      grid.querySelectorAll('.btn-del-auto').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          await fetch(`/api/automations/${encodeURIComponent(btn.dataset.id)}`, { method: 'DELETE' });
+          loadAutomations();
+        });
       });
-    }
-
-    if ($('btn-close-img-modal')) {
-      $('btn-close-img-modal').addEventListener('click', () => {
-        if ($('image-modal')) $('image-modal').classList.remove('active');
-      });
-    }
-
-    // Close image modal when clicking the backdrop
-    const imgModal = $('image-modal');
-    if (imgModal) {
-      imgModal.addEventListener('click', (e) => {
-        if (e.target === imgModal) {
-          imgModal.classList.remove('active');
-        }
-      });
-    }
-
-    // Close image modal on Escape key
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        const modal = $('image-modal');
-        if (modal && modal.classList.contains('active')) {
-          modal.classList.remove('active');
-        }
-      }
-    });
-
-    // Vectorize in Primitive
-    if ($('btn-diff-to-primitive')) {
-      $('btn-diff-to-primitive').addEventListener('click', () => {
-        if (!state.diffusion.imagePath && !state.diffusion.imageUrl) return;
-        state.primitive.imagePath = state.diffusion.imagePath || state.diffusion.imageUrl;
-        if (state.diffusion.imageB64) state.primitive.imageB64 = state.diffusion.imageB64;
-        if ($('prim-preview-thumb')) {
-          $('prim-preview-thumb').src = state.diffusion.imageUrl;
-          $('prim-preview-thumb').style.display = 'block';
-        }
-        if ($('prim-drop-prompt')) $('prim-drop-prompt').style.display = 'none';
-        switchView('primitive');
-        showToast('Image loaded into Primitive Studio!', 'success');
-      });
-    }
-
-    // Convert Anime Art to 3D Mesh (Options 1 & 3)
-    if ($('btn-diff-to-threed')) {
-      $('btn-diff-to-threed').addEventListener('click', () => {
-        const imgUrl = state.diffusion.imageUrl || (state.diffusion.imagePath ? '/static/images/' + state.diffusion.imagePath : '');
-        if (!imgUrl) {
-          showToast('No artwork generated yet to convert to 3D.', 'warning');
-          return;
-        }
-        if (typeof window.loadArtInto3D === 'function') {
-          window.loadArtInto3D(imgUrl, 'volumetric');
-        } else {
-          switchView('threed');
-        }
-      });
+    } catch (e) {
+      console.warn('Automations load error:', e);
     }
   }
 
-  async function generateDiffusionImage() {
-    const promptInput = $('diff-prompt');
-    const prompt = promptInput ? promptInput.value.trim() : '';
-    if (!prompt) {
-      showToast('Please enter an image prompt.', 'warning');
-      if (promptInput) promptInput.focus();
+  async function saveNewAutomation() {
+    const name = ($('new-auto-name')?.value || '').trim();
+    const promptText = ($('new-auto-prompt')?.value || '').trim();
+    if (!name || !promptText) {
+      showToast('Enter a routine name and action prompt.', 'warning');
       return;
     }
-
-    const negPrompt = $('diff-neg-prompt') ? $('diff-neg-prompt').value.trim() : '';
-    const modelKey = $('diff-model-select') ? $('diff-model-select').value : 'counterfeit-v3';
-    const resVal = $('diff-res-select') ? $('diff-res-select').value.split('x') : ['512', '768'];
-    const width = parseInt(resVal[0], 10) || 512;
-    const height = parseInt(resVal[1], 10) || 768;
-    const steps = $('diff-steps-slider') ? parseInt($('diff-steps-slider').value, 10) : 20;
-
-    const btn = $('btn-gen-diffusion');
-    if (btn) {
-      btn.disabled = true;
-      btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Rendering Diffusion Image...';
+    const res = await fetch('/api/automations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, prompt: promptText, category: 'custom' })
+    });
+    if (res.ok) {
+      if ($('new-auto-name')) $('new-auto-name').value = '';
+      if ($('new-auto-prompt')) $('new-auto-prompt').value = '';
+      showToast('Automation routine saved!', 'success');
+      loadAutomations();
+    } else {
+      showToast('Failed to save routine.', 'error');
     }
-    setCoreState('thinking');
+  }
 
-    const container = $('diff-result-container');
-    if (container) {
-      container.innerHTML = `
-        <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 40px; text-align: center;">
-          <div style="width: 52px; height: 52px; border: 3px solid rgba(168,85,247,0.25); border-top-color: #a855f7; border-radius: 50%; animation: spin 0.8s linear infinite;"></div>
-          <div style="font-weight: 600; font-size: 15px; color: #fff;">Synthesizing Anime Artwork...</div>
-          <div style="font-size: 12px; color: var(--cyan);"><i class="fas fa-layer-group"></i> Model: ${modelKey} · ${width}×${height} · ${steps} Steps</div>
-          <div style="font-size: 11px; color: var(--text-muted);">Iterative latent denoising running locally...</div>
-        </div>
-      `;
+  async function runCanvaBuilder() {
+    const topic = ($('canva-topic-input')?.value || '').trim();
+    if (!topic) {
+      showToast('Enter a presentation topic first.', 'warning');
+      return;
     }
-
-    try {
-      const res = await fetch('/api/generate-image', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: prompt,
-          negative_prompt: negPrompt,
-          image_model: modelKey,
-          width: width,
-          height: height,
-          steps: steps
-        })
-      });
-
-      const data = await res.json();
-      if (!res.ok || data.status === 'error') {
-        throw new Error(data.message || 'Diffusion generation failed');
-      }
-
-      state.diffusion.imageUrl = data.image_url;
-      state.diffusion.imagePath = data.filename;
-      state.diffusion.imageB64 = data.image_b64 || '';
-
-      if (container) {
-        container.innerHTML = `<img src="${data.image_url}" alt="AI Generated Image" style="max-width: 100%; max-height: 440px; border-radius: 8px; box-shadow: var(--shadow-md); cursor: zoom-in;" title="Click to view full size">`;
-      }
-
-      if ($('diff-actions-bar')) $('diff-actions-bar').style.display = 'flex';
-      showToast('Anime Art Generated Successfully!', 'success');
-      playAudioChime();
-    } catch (err) {
-      showToast('Image generation error: ' + err.message, 'error');
-      if (container) {
-        container.innerHTML = `
-          <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 30px; text-align: center; color: var(--rose);">
-            <i class="fas fa-triangle-exclamation" style="font-size: 32px;"></i>
-            <div style="font-weight: 600; font-size: 14px;">Generation Failed</div>
-            <div style="font-size: 12px; max-width: 380px; color: var(--text-secondary);">${err.message}</div>
-            <button class="ide-action-btn primary" id="btn-diff-retry" style="margin-top: 6px;"><i class="fas fa-rotate-right"></i> Try Again</button>
-          </div>
-        `;
-        if ($('btn-diff-retry')) {
-          $('btn-diff-retry').addEventListener('click', generateDiffusionImage);
-        }
-      }
-    } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.innerHTML = '<i class="fas fa-magic"></i> Generate Anime Art';
-      }
-      setCoreState('idle');
-    }
+    const slides = Number($('canva-slides-input')?.value || 8);
+    const style = ($('canva-style-input')?.value || '').trim();
+    const styleNote = style ? ` with a ${style} style` : '';
+    switchView('chat');
+    sendChatMessage(`Create a Canva presentation about ${topic} with ${slides} slides${styleNote}`);
   }
 
   // --- MEMORY VAULT CLEAR LOGIC ---
@@ -2667,11 +2022,12 @@
 
   // --- SETTINGS VIEW LOGIC & JARVIS AUTHORITY AUDIT ---
   const SLASH_COMMANDS = [
-    { cmd: '/brief', desc: 'Workspace & active task briefing', autoSend: true },
+    { cmd: '/canva ', desc: 'Build a Canva presentation in Brave/Chrome', autoSend: false },
+    { cmd: '/automate ', desc: 'Run any multi-step web/desktop automation', autoSend: false },
+    { cmd: '/focus', desc: 'Launch Focus Mode workspace shortcuts', autoSend: true },
+    { cmd: '/brief', desc: 'Active tasks & system briefing', autoSend: true },
     { cmd: '/screen', desc: 'Capture screen & summarize context', autoSend: true },
-    { cmd: '/fix', desc: 'Check workspace for errors & fix', autoSend: true },
-    { cmd: '/remember ', desc: 'Save a fact or preference to memory', autoSend: false },
-    { cmd: '/focus', desc: 'Quick priority check-in', autoSend: true }
+    { cmd: '/remember ', desc: 'Save a fact or preference to memory', autoSend: false }
   ];
 
   function hideSlashCmdPopup() {
@@ -2921,11 +2277,9 @@
     const altViewMap = {
       '1': 'chat',
       '2': 'tasks',
-      '3': 'primitive',
-      '4': 'diffusion',
-      '5': 'threed',
-      '6': 'memory',
-      '7': 'settings'
+      '3': 'automations',
+      '4': 'memory',
+      '5': 'settings'
     };
     window.addEventListener('keydown', (e) => {
       if (e.altKey && altViewMap[e.key]) {
@@ -3083,34 +2437,14 @@
     $('btn-purge-models').addEventListener('click', purgeLoadedModels);
     $('btn-reset-permissions').addEventListener('click', resetPermissionScopes);
 
-    // Primitive & Diffusion Studios
-    setupPrimitiveStudio();
-    setupDiffusionStudio();
-
-    if ($('btn-download-modal')) {
-      $('btn-download-modal').addEventListener('click', () => {
-        const src = $('image-modal-src').src;
-        if (!src) return;
-        const fn = state.diffusion.imagePath ? `ciel_${state.diffusion.imagePath}` : `ciel_image_${Date.now()}.png`;
-        triggerDownload(src, fn, {
-          filename: state.diffusion.imagePath,
-          image_b64: state.diffusion.imageB64
-        });
-      });
-    }
-
-    if ($('chat-feed')) {
-      $('chat-feed').addEventListener('click', (e) => {
-        if (e.target && e.target.tagName === 'IMG' && !e.target.closest('.msg-avatar')) {
-          $('image-modal-src').src = e.target.src;
-          $('image-modal').classList.add('active');
-        }
-      });
-    }
+    // Automations & Canva Workflow hooks
+    if ($('btn-run-canva-auto')) $('btn-run-canva-auto').addEventListener('click', runCanvaBuilder);
+    if ($('btn-save-automation')) $('btn-save-automation').addEventListener('click', saveNewAutomation);
+    if ($('btn-refresh-automations')) $('btn-refresh-automations').addEventListener('click', loadAutomations);
+    loadAutomations();
 
     // Start background pollers
     loadModels();
-    loadDiffusionModels();
     pollSysinfo();
     sysPollTimer = setInterval(pollSysinfo, 4000);
     permPollTimer = setInterval(pollPermissions, 1500);
@@ -3153,8 +2487,6 @@
     // Extended Features Hookup
     initContinuousVoice();
     loadMemories();
-    loadDiffusionHistory();
-    initDoodleCanvas();
 
     if ($('btn-snip-screen')) $('btn-snip-screen').addEventListener('click', captureScreenSnip);
     if ($('btn-mini-snip')) $('btn-mini-snip').addEventListener('click', captureScreenSnip);
@@ -3186,8 +2518,6 @@
         if (e.target === $('memory-modal')) $('memory-modal').classList.remove('active');
       });
     }
-
-    if ($('btn-refresh-diff-history')) $('btn-refresh-diff-history').addEventListener('click', loadDiffusionHistory);
 
     if ($('btn-toggle-mini-mode')) {
       $('btn-toggle-mini-mode').addEventListener('click', () => toggleMiniMode());

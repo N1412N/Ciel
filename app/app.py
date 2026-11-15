@@ -40,6 +40,7 @@ from flask import Flask, Response, jsonify, render_template, request, send_from_
 
 from security import SecurityError, safe_int, workspace_path
 from prompt_builder import load_profile, save_profile, build_system_prompt
+from automation_workflows import load_automations, add_automation, delete_automation
 
 from agent_tools import (
     SYSTEM_PROMPT,
@@ -268,82 +269,6 @@ def permission_callback(action_type: str, description: str) -> bool:
     return result if granted else False
 
 set_permission_callback(permission_callback)
-
-IMAGE_MODELS: dict = {
-    "counterfeit-v3":   {"label": "Counterfeit V2.5/V3 (Sharp Linework & Anime Art)", "repo": "gsdf/Counterfeit-V2.5",             "pipeline": "StableDiffusionPipeline", "guidance_scale": 7.5, "default_steps": 20},
-    "anything-v5":      {"label": "Anything V5 (Versatile Anime Style)",             "repo": "stablediffusionapi/anything-v5",    "pipeline": "StableDiffusionPipeline", "guidance_scale": 7.5, "default_steps": 20},
-    "abyss-orange-mix": {"label": "AbyssOrangeMix 2/3 (Fantasy Anime Blend)",        "repo": "Korakoe/AbyssOrangeMix2-HF",        "pipeline": "StableDiffusionPipeline", "guidance_scale": 7.5, "default_steps": 20},
-    "sdxl-turbo":       {"label": "SDXL Turbo (Fast Base Draft Generator)",           "repo": "stabilityai/sdxl-turbo",             "pipeline": "AutoPipelineForText2Image", "guidance_scale": 0.0, "default_steps": 4},
-}
-_loaded_pipes: dict = {}
-_loading_lock = threading.RLock()
-
-def _resolve_local_model_path(repo_id: str) -> str:
-    """Resolve direct local snapshot directory if cached in Ciel's HF_HOME or user cache."""
-    candidates = [
-        os.environ.get("HF_HOME") or os.path.join(CIEL_ROOT, "models", "huggingface"),
-        os.path.join(CIEL_ROOT, "models", "huggingface"),
-        os.path.expanduser("~/.cache/huggingface"),
-    ]
-    folder_name = "models--" + repo_id.replace("/", "--")
-    for base in candidates:
-        snapshots_dir = Path(base) / "hub" / folder_name / "snapshots"
-        if snapshots_dir.exists():
-            snapshots = [d for d in snapshots_dir.iterdir() if d.is_dir()]
-            if snapshots:
-                return str(snapshots[0])
-    return repo_id
-
-def load_image_pipeline(model_key: str = "counterfeit-v3"):
-    if model_key in _loaded_pipes:
-        return _loaded_pipes[model_key]
-    model_cfg = IMAGE_MODELS.get(model_key)
-    if not model_cfg:
-        return None
-    with _loading_lock:
-        if model_key in _loaded_pipes:
-            return _loaded_pipes[model_key]
-
-        # Free previous diffusion pipelines to prevent RAM exhaustion on CPU
-        for old_key in list(_loaded_pipes.keys()):
-            try:
-                log.info(f"[Image] Releasing cached pipeline '{old_key}' to conserve RAM...")
-                del _loaded_pipes[old_key]
-            except Exception:
-                pass
-        _loaded_pipes.clear()
-        gc.collect()
-        import torch
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-
-        try:
-            from diffusers import AutoPipelineForText2Image, StableDiffusionPipeline
-            log.info(f"[Image] Loading '{model_cfg['label']}'...")
-            model_target = _resolve_local_model_path(model_cfg["repo"])
-            is_local = (model_target != model_cfg["repo"]) or os.path.isdir(model_target)
-
-            kwargs = dict(torch_dtype=torch.float32)
-            if is_local:
-                kwargs["local_files_only"] = True
-
-            if model_cfg["pipeline"] == "AutoPipelineForText2Image":
-                pipe = AutoPipelineForText2Image.from_pretrained(model_target, **kwargs)
-            else:
-                kwargs["safety_checker"] = None
-                kwargs["requires_safety_checker"] = False
-                pipe = StableDiffusionPipeline.from_pretrained(model_target, **kwargs)
-
-            if hasattr(pipe, "safety_checker"):
-                pipe.safety_checker = None
-            pipe = pipe.to("cpu")
-            pipe.enable_attention_slicing()
-            _loaded_pipes[model_key] = pipe
-            log.info(f"[Image] '{model_key}' ready!")
-        except Exception as e:
-            log.error(f"[Image] Load error: {e}", exc_info=True)
-            return None
-    return _loaded_pipes.get(model_key)
 
 _TTS_VOICE = config.voice.tts_voice
 _TTS_PITCH = config.voice.tts_pitch
@@ -1242,85 +1167,6 @@ def api_upload_image():
         return jsonify({"status": "error", "message": str(e)}), 500
 
 
-@app.route("/api/primitive/generate", methods=["POST"])
-def api_primitive_generate():
-    """Endpoint to convert an image into geometric primitive vector art (SVG + PNG)."""
-    from primitive_engine import run_primitive_reproduction
-    from config import config
-
-    data = request.json or {}
-    image_path = (data.get("image_path") or "").strip()
-    num_shapes = max(5, min(300, int(data.get("num_shapes") or 60)))
-    mode = (data.get("mode") or "triangle").strip().lower()
-    alpha = float(data.get("alpha") or 0.55)
-    async_task = bool(data.get("async_task", False))
-    out_dir = str(config.paths.image_dir)
-
-    # Check if base64 provided directly
-    if not image_path and (data.get("image_base64") or data.get("image_b64")):
-        try:
-            import base64, uuid
-            raw_b64 = (data.get("image_base64") or data.get("image_b64") or "").strip()
-            if "," in raw_b64:
-                raw_b64 = raw_b64.split(",", 1)[1]
-            b_data = base64.b64decode(raw_b64)
-            temp_name = f"prim_input_{uuid.uuid4().hex[:8]}.png"
-            temp_path = os.path.join(IMAGE_DIR, temp_name)
-            with open(temp_path, "wb") as f_tmp:
-                f_tmp.write(b_data)
-            image_path = temp_path
-        except Exception as ex:
-            return jsonify({"status": "error", "message": f"Base64 decode failed: {ex}"}), 400
-
-    if not image_path or not os.path.exists(image_path):
-        # Intelligent fallback resolution
-        clean_cand = image_path.replace("/static/images/", "").replace("\\static\\images\\", "").lstrip("/\\")
-        fallbacks = [
-            clean_cand,
-            os.path.join(out_dir, clean_cand),
-            os.path.join(str(config.paths.workspace_dir), clean_cand),
-            os.path.join(CIEL_ROOT, "app", "static", "images", clean_cand),
-            os.path.join(CIEL_ROOT, "app", "static", clean_cand),
-            os.path.join(os.path.expanduser("~/Pictures"), clean_cand),
-            os.path.join(os.path.expanduser("~/Downloads"), clean_cand),
-            os.path.join(os.path.expanduser("~/Desktop"), clean_cand),
-        ]
-        found = None
-        for fb in fallbacks:
-            if fb and os.path.exists(fb):
-                found = fb
-                break
-        if found:
-            image_path = found
-        else:
-            return jsonify({"status": "error", "message": f"Image path '{image_path}' not found. Please provide an existing file or upload an image."}), 400
-
-    if async_task:
-        from task_manager import task_manager
-        def _async_job(task_ctx=None):
-            if task_ctx:
-                task_ctx.update_progress(10, "Downscaling and sampling initial canvas...")
-            def _prog(cur, total, mse):
-                if task_ctx:
-                    pct = int(10 + (cur / total) * 85)
-                    task_ctx.update_progress(pct, f"Rendering shape {cur}/{total} (MSE: {round(mse, 1)})")
-            res = run_primitive_reproduction(image_path, num_shapes=num_shapes, mode=mode, output_dir=out_dir, alpha=alpha, progress_callback=_prog)
-            return res
-
-        task = task_manager.submit("primitive_art", _async_job)
-        return jsonify({"status": "queued", "task_id": task.id, "message": "Primitive art generation queued in background."})
-
-    try:
-        res = run_primitive_reproduction(image_path, num_shapes=num_shapes, mode=mode, output_dir=out_dir, alpha=alpha)
-        svg_content = ""
-        if os.path.exists(res["svg_path"]):
-            with open(res["svg_path"], "r", encoding="utf-8") as f:
-                svg_content = f.read()
-        res["svg_content"] = svg_content
-        return jsonify(res)
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 500
-
 _active_chat_lock = threading.Lock()
 _active_chat_stream = None
 _active_abort_event = threading.Event()
@@ -1902,79 +1748,6 @@ def api_vision_analyze():
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 
-@app.route("/api/diffusion/history", methods=["GET"])
-def api_diffusion_history():
-    """Retrieve up to 30 most recent generated artwork files with metadata."""
-    try:
-        files = []
-        if os.path.exists(IMAGE_DIR):
-            for fn in os.listdir(IMAGE_DIR):
-                if fn.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
-                    fp = os.path.join(IMAGE_DIR, fn)
-                    try:
-                        mtime = os.path.getmtime(fp)
-                        sz = os.path.getsize(fp)
-                        files.append({
-                            "filename": fn,
-                            "url": f"/static/images/{fn}",
-                            "timestamp": datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M"),
-                            "mtime": mtime,
-                            "size_kb": round(sz / 1024, 1)
-                        })
-                    except Exception:
-                        pass
-        files.sort(key=lambda x: x["mtime"], reverse=True)
-        return jsonify({"status": "success", "images": files[:30]})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 500
-
-@app.route("/api/diffusion/doodle", methods=["POST"])
-def api_diffusion_doodle():
-    """Convert an interactive canvas doodle into synthesized anime artwork."""
-    try:
-        data = _json_object()
-        doodle_b64 = data.get("doodle_b64", "").strip()
-        prompt = data.get("prompt", "anime character, masterpiece, crisp linework, vivid lighting").strip()
-        model_key = data.get("image_model", "counterfeit-v3")
-        if not doodle_b64:
-            return jsonify({"status": "error", "message": "No doodle image provided"}), 400
-        
-        if "," in doodle_b64:
-            doodle_b64 = doodle_b64.split(",", 1)[1]
-        raw_bytes = base64.b64decode(doodle_b64)
-        doodle_fn = f"doodle_{uuid.uuid4().hex[:8]}.png"
-        doodle_path = os.path.join(IMAGE_DIR, doodle_fn)
-        with open(doodle_path, "wb") as f:
-            f.write(raw_bytes)
-
-        enhanced_prompt = expand_anime_prompt(prompt)
-        pipe = load_image_pipeline(model_key)
-        if pipe is not None:
-            res = pipe(prompt=enhanced_prompt, num_inference_steps=20, guidance_scale=7.5)
-            img = res.images[0]
-            gen_fn = f"{model_key}_{uuid.uuid4().hex[:8]}.png"
-            gen_path = os.path.join(IMAGE_DIR, gen_fn)
-            img.save(gen_path)
-            return jsonify({
-                "status": "success",
-                "url": f"/static/images/{gen_fn}",
-                "filename": gen_fn,
-                "prompt": enhanced_prompt
-            })
-        else:
-            # Fallback to high-quality primitive art synthesis
-            from primitive_engine import generate_primitive_from_image
-            svg_res, png_res = generate_primitive_from_image(doodle_path, num_shapes=75, mode="combo")
-            return jsonify({
-                "status": "success",
-                "url": f"/static/images/{doodle_fn}",
-                "filename": doodle_fn,
-                "svg": svg_res,
-                "prompt": enhanced_prompt
-            })
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 500
-
 @app.route("/api/system/window_mode", methods=["GET", "POST"])
 def api_system_window_mode():
     if request.method == "POST":
@@ -2067,339 +1840,8 @@ def api_delete_chat(chat_id):
         return jsonify({"status": "success"})
     return jsonify({"status": "error", "message": "Not found"}), 404
 
-@app.route("/api/image-models")
-def api_image_models():
-    models = []
-    for k, v in IMAGE_MODELS.items():
-        is_ready = _resolve_local_model_path(v["repo"]) != v["repo"]
-        models.append({
-            "key": k,
-            "label": v["label"],
-            "default_steps": v["default_steps"],
-            "downloaded": is_ready,
-            "badge": "Ready Offline" if is_ready else "Needs Download",
-        })
-    return jsonify({"status": "success", "models": models})
 
-def expand_anime_prompt(raw_prompt: str) -> str:
-    """Use local Ollama LLM to expand a user prompt into a rich Copilot-style anime prompt."""
-    clean = (raw_prompt or "").strip()
-    if not clean:
-        return "1girl, silver hair, glowing blue eyes, elegant magical robes, fantasy library background, cinematic lighting, masterpiece, 8k"
-
-    system_instruction = (
-        "You are an expert anime visual prompt engineer for diffusion models (like Counterfeit and Anything V5). "
-        "Take the user's short concept and rewrite/expand it into a vivid, descriptive prompt (1-2 sentences). "
-        "Include: character details (hair, eye color, expression), clothing, lighting (cinematic, soft volumetric glow, rim light), "
-        "atmospheric background, and quality tags (masterpiece, detailed cel-shading, 8k). "
-        "Output ONLY the final prompt text. Do NOT include greetings, quotes, or explanations."
-    )
-
-    try:
-        model = config.ollama.fast_model or "qwen2.5-coder:1.5b"
-        r = requests.post(f"{OLLAMA_API_URL}/api/generate", json={
-            "model": model,
-            "prompt": f"{system_instruction}\n\nUser Concept: {clean}\n\nExpanded Anime Prompt:",
-            "stream": False,
-            "options": {"temperature": 0.7, "num_predict": 120}
-        }, timeout=8)
-        if r.status_code == 200:
-            exp = r.json().get("response", "").strip()
-            exp = exp.strip('"`\'')
-            if len(exp) > 15:
-                return exp
-    except Exception as e:
-        log.debug(f"[PromptEnhancer] Ollama expansion skipped: {e}")
-
-    return f"{clean}, expressive eyes, beautiful detailed anime hair, dynamic cinematic lighting, intricate clothing details, lush background, masterpiece, highest quality, 8k resolution"
-
-@app.route("/api/enhance-prompt", methods=["POST"])
-def api_enhance_prompt():
-    data = _json_object()
-    raw_prompt = data.get("prompt", "").strip()
-    if not raw_prompt:
-        return jsonify({"status": "error", "message": "Prompt is required"}), 400
-    
-    enhanced = expand_anime_prompt(raw_prompt)
-    return jsonify({
-        "status": "success",
-        "original": raw_prompt,
-        "enhanced_prompt": enhanced
-    })
-
-@app.route("/api/generate-image", methods=["POST"])
-def api_generate_image():
-    data = _json_object()
-    prompt = data.get("prompt", "").strip()
-    if data.get("auto_enhance"):
-        prompt = expand_anime_prompt(prompt)
-    negative_prompt = data.get("negative_prompt", "Blurry, low quality, bad anatomy, watermark")
-    model_key = data.get("image_model", "sdxl-turbo")
-    if model_key not in IMAGE_MODELS:
-        return jsonify({"status": "error", "message": "Unknown image model"}), 400
-    model_cfg = IMAGE_MODELS[model_key]
-    steps = safe_int(data.get("steps"), default=model_cfg["default_steps"], minimum=1, maximum=50)
-    width = safe_int(data.get("width"), default=512, minimum=256, maximum=1024)
-    height = safe_int(data.get("height"), default=512, minimum=256, maximum=1024)
-    if not prompt:
-        return jsonify({"status": "error", "message": "Prompt is required"}), 400
-    pipe = load_image_pipeline(model_key)
-    if pipe is None:
-        return jsonify({"status": "error", "message": f"Model '{model_key}' failed to load"}), 500
-    try:
-        log.info(f"[Image] Generating '{prompt}' ({model_key})")
-        if model_key == "sdxl-turbo":
-            result = pipe(
-                prompt=prompt,
-                num_inference_steps=steps,
-                guidance_scale=0.0,
-                width=width,
-                height=height
-            )
-        else:
-            result = pipe(
-                prompt=prompt,
-                negative_prompt=negative_prompt,
-                num_inference_steps=steps,
-                guidance_scale=float(model_cfg["guidance_scale"]),
-                width=width,
-                height=height
-            )
-        image = result.images[0]
-        filename = f"{model_key}_{uuid.uuid4().hex[:8]}.png"
-        image.save(os.path.join(IMAGE_DIR, filename), format="PNG")
-        buf = io.BytesIO()
-        image.save(buf, format="PNG")
-        b64 = base64.b64encode(buf.getvalue()).decode()
-        return jsonify({
-            "status": "success",
-            "filename": filename,
-            "model_used": model_cfg["label"],
-            "image_url": f"/static/images/{filename}",
-            "image_b64": f"data:image/png;base64,{b64}",
-            "width": width,
-            "height": height,
-            "steps": steps,
-            "dimensions": f"{width} × {height}"
-        })
-    except Exception as e:
-        log.error(f"[Image] Generation error: {e}", exc_info=True)
-        return jsonify({"status": "error", "message": str(e)}), 500
-
-# ── Real-ESRGAN Anime 4x HD Upscaler (Lazy Loaded) ──
-_upscaler_model = None
-_upscaler_lock = threading.Lock()
-
-def get_anime_upscaler():
-    global _upscaler_model
-    if _upscaler_model is not None:
-        return _upscaler_model
-    with _upscaler_lock:
-        if _upscaler_model is not None:
-            return _upscaler_model
-        weight_path = os.path.join(CIEL_ROOT, "models", "upscalers", "RealESRGAN_x4plus_anime_6B.pth")
-        if not os.path.exists(weight_path):
-            return None
-        import torch
-
-        class _ResidualDenseBlock(torch.nn.Module):
-            def __init__(self, num_feat=64, num_grow_ch=32):
-                super().__init__()
-                self.conv1 = torch.nn.Conv2d(num_feat, num_grow_ch, 3, 1, 1)
-                self.conv2 = torch.nn.Conv2d(num_feat + num_grow_ch, num_grow_ch, 3, 1, 1)
-                self.conv3 = torch.nn.Conv2d(num_feat + 2 * num_grow_ch, num_grow_ch, 3, 1, 1)
-                self.conv4 = torch.nn.Conv2d(num_feat + 3 * num_grow_ch, num_grow_ch, 3, 1, 1)
-                self.conv5 = torch.nn.Conv2d(num_feat + 4 * num_grow_ch, num_feat, 3, 1, 1)
-                self.lrelu = torch.nn.LeakyReLU(negative_slope=0.2, inplace=True)
-
-            def forward(self, x):
-                x1 = self.lrelu(self.conv1(x))
-                x2 = self.lrelu(self.conv2(torch.cat((x, x1), 1)))
-                x3 = self.lrelu(self.conv3(torch.cat((x, x1, x2), 1)))
-                x4 = self.lrelu(self.conv4(torch.cat((x, x1, x2, x3), 1)))
-                x5 = self.conv5(torch.cat((x, x1, x2, x3, x4), 1))
-                return x5 * 0.2 + x
-
-        class _RRDB(torch.nn.Module):
-            def __init__(self, num_feat, num_grow_ch=32):
-                super().__init__()
-                self.rdb1 = _ResidualDenseBlock(num_feat, num_grow_ch)
-                self.rdb2 = _ResidualDenseBlock(num_feat, num_grow_ch)
-                self.rdb3 = _ResidualDenseBlock(num_feat, num_grow_ch)
-
-            def forward(self, x):
-                out = self.rdb1(x)
-                out = self.rdb2(out)
-                out = self.rdb3(out)
-                return out * 0.2 + x
-
-        class _RRDBNet(torch.nn.Module):
-            def __init__(self, num_in_ch=3, num_out_ch=3, scale=4, num_feat=64, num_block=6, num_grow_ch=32):
-                super().__init__()
-                self.scale = scale
-                self.conv_first = torch.nn.Conv2d(num_in_ch, num_feat, 3, 1, 1)
-                self.body = torch.nn.Sequential(*[_RRDB(num_feat, num_grow_ch) for _ in range(num_block)])
-                self.conv_body = torch.nn.Conv2d(num_feat, num_feat, 3, 1, 1)
-                self.conv_up1 = torch.nn.Conv2d(num_feat, num_feat, 3, 1, 1)
-                self.conv_up2 = torch.nn.Conv2d(num_feat, num_feat, 3, 1, 1)
-                self.conv_hr = torch.nn.Conv2d(num_feat, num_feat, 3, 1, 1)
-                self.conv_last = torch.nn.Conv2d(num_feat, num_out_ch, 3, 1, 1)
-                self.lrelu = torch.nn.LeakyReLU(negative_slope=0.2, inplace=True)
-
-            def forward(self, x):
-                feat = self.conv_first(x)
-                body_feat = self.conv_body(self.body(feat))
-                feat = feat + body_feat
-                feat = self.lrelu(self.conv_up1(torch.nn.functional.interpolate(feat, scale_factor=2, mode='nearest')))
-                feat = self.lrelu(self.conv_up2(torch.nn.functional.interpolate(feat, scale_factor=2, mode='nearest')))
-                out = self.conv_last(self.lrelu(self.conv_hr(feat)))
-                return out
-
-        net = _RRDBNet(num_in_ch=3, num_out_ch=3, num_feat=64, num_block=6, num_grow_ch=32, scale=4)
-        sd = torch.load(weight_path, map_location="cpu")
-        if "params_ema" in sd:
-            sd = sd["params_ema"]
-        elif "params" in sd:
-            sd = sd["params"]
-        net.load_state_dict(sd, strict=True)
-        net.eval()
-        _upscaler_model = net
-        return _upscaler_model
-
-def run_latent_diffusion_upscale(image_input_path: str, scale: int = 2, prompt: str = "", negative_prompt: str = "", model_key: str = "counterfeit-v3") -> str:
-    """Upscale and refine an anime image using Latent Diffusion resampler."""
-    from PIL import Image
-    from diffusers import AutoPipelineForImage2Image
-    
-    img = Image.open(image_input_path).convert("RGB")
-    orig_w, orig_h = img.size
-    
-    # Calculate target dimensions (multiples of 8, max 768 on CPU for snappy 15-20s response)
-    target_w = (int(orig_w * scale) // 8) * 8
-    target_h = (int(orig_h * scale) // 8) * 8
-    if max(target_w, target_h) > 768:
-        ratio = 768.0 / max(target_w, target_h)
-        target_w = (int(target_w * ratio) // 8) * 8
-        target_h = (int(target_h * ratio) // 8) * 8
-    
-    resized_img = img.resize((target_w, target_h), Image.Resampling.LANCZOS)
-    
-    base_pipe = load_image_pipeline(model_key if model_key in IMAGE_MODELS else "counterfeit-v3")
-    if base_pipe is None:
-        base_pipe = load_image_pipeline("counterfeit-v3")
-        
-    img2img_pipe = AutoPipelineForImage2Image.from_pipe(base_pipe)
-    
-    clean_prompt = prompt.strip() if prompt else "1girl, highly detailed anime linework, smooth cel shading, vibrant colors, masterpiece, best quality, 8k"
-    clean_neg = negative_prompt.strip() if negative_prompt else "blurry, low quality, bad anatomy, artifacts, watermark"
-    
-    import torch
-    with torch.no_grad():
-        res = img2img_pipe(
-            prompt=clean_prompt,
-            negative_prompt=clean_neg,
-            image=resized_img,
-            strength=0.35,
-            num_inference_steps=6,
-            guidance_scale=1.0
-        )
-        out_img = res.images[0]
-        
-    out_name = f"upscaled_latent_{scale}x_{uuid.uuid4().hex[:8]}.png"
-    out_path = os.path.join(IMAGE_DIR, out_name)
-    out_img.save(out_path, format="PNG")
-    return out_name
-
-def run_anime_upscale(image_input_path: str, scale: int = 4) -> str:
-    """Upscale an anime image using Real-ESRGAN Anime 6B model, saving it to IMAGE_DIR."""
-    from PIL import Image
-    import numpy as np
-    import torch
-
-    img = Image.open(image_input_path).convert("RGB")
-    w, h = img.size
-    
-    # Scale appropriately for memory
-    if max(w, h) > 768:
-        img.thumbnail((768, 768), Image.Resampling.LANCZOS)
-        w, h = img.size
-
-    model = get_anime_upscaler()
-    if model is None:
-        out_img = img.resize((w * scale, h * scale), Image.Resampling.LANCZOS)
-    else:
-        img_np = np.array(img).astype(np.float32) / 255.0
-        tensor = torch.from_numpy(img_np.transpose((2, 0, 1))).unsqueeze(0)
-        with torch.no_grad():
-            output = model(tensor)
-        output = output.squeeze(0).clamp(0, 1).numpy().transpose((1, 2, 0))
-        out_img = Image.fromarray((output * 255.0).round().astype(np.uint8))
-        if scale == 2:
-            out_img = out_img.resize((w * 2, h * 2), Image.Resampling.LANCZOS)
-
-    out_name = f"upscaled_{scale}x_{uuid.uuid4().hex[:8]}.png"
-    out_path = os.path.join(IMAGE_DIR, out_name)
-    out_img.save(out_path, format="PNG")
-    return out_name
-
-@app.route("/api/upscale-image", methods=["POST"])
-def api_upscale_image():
-    data = _json_object()
-    image_url = data.get("image_url", "").strip()
-    filename = data.get("filename", "").strip()
-    scale = safe_int(data.get("scale"), default=4, minimum=2, maximum=4)
-    upscaler = (data.get("upscaler") or data.get("method") or "realesrgan").lower().strip()
-    prompt = data.get("prompt", "")
-    neg_prompt = data.get("negative_prompt", "")
-    model_key = data.get("image_model", "counterfeit-v3")
-
-    src_path = None
-    if filename:
-        cand = os.path.join(IMAGE_DIR, os.path.basename(filename))
-        if os.path.isfile(cand):
-            src_path = cand
-    if not src_path and image_url:
-        cand = os.path.join(IMAGE_DIR, os.path.basename(image_url.split("?")[0]))
-        if os.path.isfile(cand):
-            src_path = cand
-
-    if not src_path or not os.path.isfile(src_path):
-        return jsonify({"status": "error", "message": "Source image not found"}), 404
-
-    try:
-        from PIL import Image
-        if "latent" in upscaler:
-            log.info(f"[Upscaler] Running Latent Diffusion on {os.path.basename(src_path)}")
-            out_name = run_latent_diffusion_upscale(
-                src_path,
-                scale=min(scale, 2),
-                prompt=prompt,
-                negative_prompt=neg_prompt,
-                model_key=model_key
-            )
-            msg = "Successfully enhanced with Latent Diffusion Anime Resampler!"
-        else:
-            log.info(f"[Upscaler] Running Real-ESRGAN {scale}x on {os.path.basename(src_path)}")
-            out_name = run_anime_upscale(src_path, scale=scale)
-            msg = f"Successfully upscaled {scale}× with Real-ESRGAN Anime HD!"
-
-        buf = io.BytesIO()
-        with Image.open(os.path.join(IMAGE_DIR, out_name)) as im:
-            im.save(buf, format="PNG")
-            b64 = base64.b64encode(buf.getvalue()).decode()
-            w, h = im.size
-
-        return jsonify({
-            "status": "success",
-            "filename": out_name,
-            "image_url": f"/static/images/{out_name}",
-            "image_b64": f"data:image/png;base64,{b64}",
-            "dimensions": f"{w} × {h}",
-            "message": msg
-        })
-    except Exception as e:
-        log.error(f"[Upscaler] Upscale error: {e}", exc_info=True)
-        return jsonify({"status": "error", "message": f"Upscale error: {str(e)}"}), 500
+# Creative Studio (Diffusion / 3D / Primitive Art) moved to standalone CielStudio app.
 
 # IDE routes completely removed in favor of pure AI assistant
 
@@ -2473,30 +1915,32 @@ def api_submit_task():
     task_type = data.get("type", "custom")
     payload = data.get("payload", {})
 
-    if task_type == "image":
-        prompt = payload.get("prompt", "")
-        model = payload.get("model", "sdxl-turbo")
-        width = min(payload.get("width", 512), config.limits.max_image_width)
-        height = min(payload.get("height", 512), config.limits.max_image_height)
-        steps = payload.get("steps", 4)
+    if task_type == "canva_presentation":
+        topic = payload.get("topic", "Project Overview")
+        num_slides = safe_int(payload.get("num_slides", 8), default=8, minimum=3, maximum=20)
+        style = payload.get("style", "")
 
-        def _run_img(task_ctx=None):
+        def _run_canva(task_ctx=None):
             if task_ctx:
-                task_ctx.update_progress(10, f"Loading pipeline {model}...")
-            pipe = load_image_pipeline(model)
-            if not pipe:
-                raise RuntimeError(f"Could not load image pipeline '{model}'")
-            if task_ctx:
-                task_ctx.update_progress(40, "Generating image...")
-            img_res = pipe(prompt=prompt, num_inference_steps=steps, width=width, height=height).images[0]
-            if task_ctx:
-                task_ctx.update_progress(80, "Saving image...")
-            fn = f"task_{int(time.time())}_{uuid.uuid4().hex[:6]}.png"
-            fp = os.path.join(IMAGE_DIR, fn)
-            img_res.save(fp)
-            return {"filename": fn, "url": f"/static/images/{fn}"}
+                task_ctx.update_progress(15, f"Launching Brave/Chrome for Canva deck on '{topic}'...")
+            from browser_agent import run_canva_presentation_task
+            res = run_canva_presentation_task(topic=topic, num_slides=num_slides, style=style, visible=True)
+            if res.get("status") == "error":
+                raise RuntimeError(res.get("message", "Canva automation failed"))
+            return res
 
-        task = task_manager.submit("image", _run_img)
+        task = task_manager.submit("canva_presentation", _run_canva)
+
+    elif task_type == "web_automation":
+        web_task = payload.get("task", "")
+
+        def _run_web(task_ctx=None):
+            if task_ctx:
+                task_ctx.update_progress(20, "Running autonomous browser workflow...")
+            from browser_agent import run_browser_task
+            return run_browser_task(task=web_task, visible=bool(payload.get("visible", True)))
+
+        task = task_manager.submit("web_automation", _run_web)
 
     elif task_type == "web_search":
         query = payload.get("query", "")
@@ -2573,71 +2017,57 @@ def api_task_events(task_id: str):
 
 
 # =========================================================================
-# 3D MODEL STUDIO ENDPOINTS
+# AUTOMATIONS, WORKFLOWS & CANVA OPERATOR ENDPOINTS
 # =========================================================================
-@app.route("/api/3d/generate", methods=["POST"])
-def api_3d_generate():
+@app.route("/api/automations", methods=["GET", "POST"])
+def api_automations():
+    if request.method == "GET":
+        return jsonify({"status": "success", "automations": load_automations()})
+    data = _json_object()
     try:
-        import threed_engine
-        data = request.get_json(silent=True) or {}
-        preset = data.get("preset", "crystal")
-        prompt = data.get("prompt", "")
-        params = data.get("params", {})
-        image_input = data.get("image_b64") or data.get("image_path")
-        result = threed_engine.generate_3d_model(preset=preset, prompt=prompt, params=params, image_input=image_input)
-        return jsonify(result)
-    except Exception as e:
-        log.exception(f"3D generation error: {e}")
-        return jsonify({"status": "error", "message": str(e)}), 500
+        entry = add_automation(
+            name=data.get("name", ""),
+            prompt=data.get("prompt", ""),
+            description=data.get("description", ""),
+            category=data.get("category", "custom"),
+        )
+        return jsonify({"status": "success", "automation": entry})
+    except ValueError as e:
+        return jsonify({"status": "error", "message": str(e)}), 400
 
 
-@app.route("/api/3d/models", methods=["GET"])
-def api_3d_models():
-    try:
-        out_dir = os.path.join(CIEL_ROOT, "app", "static", "generated", "3d")
-        if not os.path.exists(out_dir):
-            return jsonify({"status": "success", "models": []})
-        files = []
-        for fn in sorted(os.listdir(out_dir), reverse=True):
-            if fn.endswith(".obj"):
-                base = fn[:-4]
-                files.append({
-                    "id": base,
-                    "name": base.replace("_", " ").title(),
-                    "obj_url": f"/static/generated/3d/{fn}",
-                    "stl_url": f"/static/generated/3d/{base}.stl" if os.path.exists(os.path.join(out_dir, f"{base}.stl")) else None,
-                    "glb_url": f"/static/generated/3d/{base}.glb" if os.path.exists(os.path.join(out_dir, f"{base}.glb")) else None,
-                })
-        return jsonify({"status": "success", "models": files[:30]})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 500
+@app.route("/api/automations/<auto_id>", methods=["DELETE"])
+def api_delete_automation(auto_id: str):
+    if delete_automation(auto_id):
+        return jsonify({"status": "success"})
+    return jsonify({"status": "error", "message": "Automation not found or built-in"}), 404
 
 
-@app.route("/api/3d/upload", methods=["POST"])
-def api_3d_upload():
-    try:
-        if "file" not in request.files:
-            return jsonify({"status": "error", "message": "No file uploaded"}), 400
-        file = request.files["file"]
-        if not file.filename:
-            return jsonify({"status": "error", "message": "Empty filename"}), 400
-        ext = os.path.splitext(file.filename)[1].lower()
-        if ext not in [".obj", ".stl", ".glb", ".gltf"]:
-            return jsonify({"status": "error", "message": "Unsupported format. Use .obj, .stl, or .glb"}), 400
-        out_dir = os.path.join(CIEL_ROOT, "app", "static", "generated", "3d")
-        os.makedirs(out_dir, exist_ok=True)
-        clean_base = re.sub(r"[^a-zA-Z0-9_.\-]", "_", os.path.basename(file.filename))
-        safe_name = f"upload_{int(time.time()*1000)}_{clean_base}"
-        save_path = os.path.join(out_dir, safe_name)
-        file.save(save_path)
-        return jsonify({
-            "status": "success",
-            "url": f"/static/generated/3d/{safe_name}",
-            "filename": safe_name,
-            "ext": ext
-        })
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 500
+@app.route("/api/canva/presentation", methods=["POST"])
+def api_canva_presentation():
+    data = _json_object()
+    topic = (data.get("topic") or "").strip()
+    if not topic:
+        return jsonify({"status": "error", "message": "Presentation topic is required"}), 400
+    num_slides = safe_int(data.get("num_slides", 8), default=8, minimum=3, maximum=20)
+    style = (data.get("style") or "").strip()
+
+    def _run_canva(task_ctx=None):
+        if task_ctx:
+            task_ctx.update_progress(15, f"Launching Brave/Chrome for Canva deck on '{topic}'...")
+        from browser_agent import run_canva_presentation_task
+        res = run_canva_presentation_task(topic=topic, num_slides=num_slides, style=style, visible=True)
+        if res.get("status") == "error":
+            raise RuntimeError(res.get("message", "Canva automation failed"))
+        return res
+
+    task = task_manager.submit("canva_presentation", _run_canva)
+    return jsonify({
+        "status": "queued",
+        "task_id": task.id,
+        "task": task.to_dict(),
+        "message": f"Canva presentation automation started for '{topic}'.",
+    }), 202
 
 
 if __name__ == "__main__":

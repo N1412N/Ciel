@@ -623,41 +623,20 @@ def tool_generate_image(prompt: str, image_model: str = "counterfeit-v3", width:
         elif not any(k in clean_prompt.lower() for k in ["masterpiece", "detailed", "art", "render", "photo"]):
             clean_prompt = f"{clean_prompt}, highly detailed anime artwork, beautiful cel-shading, masterpiece"
 
+    studio_url = os.environ.get("CIEL_STUDIO_URL", "http://127.0.0.1:5001").rstrip("/")
     data = None
     try:
-        res = requests.post("http://127.0.0.1:5000/api/generate-image", json={
+        res = requests.post(f"{studio_url}/api/generate-image", json={
             "prompt": clean_prompt, "image_model": image_model,
             "width": width, "height": height, "steps": steps,
         }, timeout=180)
         if res.status_code == 200:
             data = res.json()
     except Exception:
-        pass
-
-    # Direct in-process fallback if HTTP server was not reachable
-    if not data or data.get("status") != "success":
-        try:
-            import uuid
-            app_dir = os.path.dirname(os.path.abspath(__file__))
-            if app_dir not in sys.path:
-                sys.path.insert(0, app_dir)
-            from app import load_image_pipeline, IMAGE_MODELS, IMAGE_DIR
-            config = IMAGE_MODELS.get(image_model, IMAGE_MODELS["sdxl-turbo"])
-            pipe = load_image_pipeline(image_model)
-            if pipe:
-                neg = "Blurry, low quality, bad anatomy, watermark"
-                res_img = pipe(prompt=clean_prompt, negative_prompt=neg, num_inference_steps=steps, guidance_scale=float(config["guidance_scale"]), width=width, height=height)
-                image = res_img.images[0]
-                fname = f"{image_model}_{uuid.uuid4().hex[:8]}.png"
-                out_path = os.path.join(IMAGE_DIR, fname)
-                image.save(out_path, format="PNG")
-                data = {
-                    "status": "success",
-                    "filename": fname,
-                    "image_url": f"/static/images/{fname}",
-                }
-        except Exception as e:
-            return f"[ERROR] Image generation failed: {e}"
+        return (
+            f"[ERROR] Ciel Creative Studio is not running at {studio_url}. "
+            "Launch C:\\Users\\Lenovo\\CielStudio\\start_studio.bat for 3D and image generation."
+        )
 
     if data and data.get("status") == "success":
         fname = data.get("filename")
@@ -694,63 +673,6 @@ def tool_generate_image(prompt: str, image_model: str = "counterfeit-v3", width:
 
     err_msg = data.get("message", "Unknown error") if data else "Failed to connect to image generator"
     return f"[ERROR] Image generation failed: {err_msg}"
-
-
-def tool_generate_primitive_art(image_path: str, num_shapes: int = 60, mode: str = "triangle", output_path: str = "") -> str:
-    """Reproduce any image using geometric primitives (triangles, rectangles, ellipses, circles, combo).
-    Outputs resolution-independent SVG vector art and PNG raster graphic.
-    Args: image_path, num_shapes (10-300), mode ('triangle', 'rectangle', 'ellipse', 'circle', 'combo'), output_path (optional)"""
-    from primitive_engine import run_primitive_reproduction
-    from config import config
-
-    clean_img = (image_path or "").strip().strip("'\"")
-    if not clean_img or not os.path.exists(clean_img):
-        candidates = [
-            clean_img,
-            os.path.join(str(config.paths.workspace_dir), clean_img),
-            os.path.join(str(config.paths.image_dir), clean_img),
-            os.path.join(os.path.expanduser("~/Pictures"), clean_img),
-            os.path.join(os.path.expanduser("~/Downloads"), clean_img),
-            os.path.join(os.path.expanduser("~/Desktop"), clean_img),
-        ]
-        found = None
-        for c in candidates:
-            if c and os.path.exists(c):
-                found = c
-                break
-        if not found:
-            return f"[ERROR] Source image not found at '{image_path}'. Please provide a valid image path."
-        clean_img = found
-
-    n = max(10, min(300, int(num_shapes or 60)))
-    valid_modes = {"triangle", "rectangle", "ellipse", "circle", "rotated_rect", "combo"}
-    m = (mode or "triangle").strip().lower()
-    if m not in valid_modes:
-        m = "triangle"
-
-    out_dir = str(config.paths.image_dir)
-    if output_path and os.path.isdir(output_path):
-        out_dir = output_path
-
-    try:
-        res = run_primitive_reproduction(
-            image_path=clean_img,
-            num_shapes=n,
-            mode=m,
-            output_dir=out_dir,
-            alpha=0.55,
-        )
-        return (
-            f"[Report: Geometric Primitive Art Created]\n"
-            f"- Source Image: {clean_img}\n"
-            f"- Primitives: {res['num_shapes']} {m}s\n"
-            f"- Time Taken: {res['duration_seconds']}s\n"
-            f"- SVG Vector Output: {res['svg_path']}\n"
-            f"- PNG Raster Output: {res['png_path']}\n"
-            f"The image has been converted into scalable vector geometric art."
-        )
-    except Exception as e:
-        return f"[ERROR] Primitive generation failed: {e}"
 
 
 def tool_draw_in_paint(subject: str = "art") -> str:
@@ -1867,6 +1789,35 @@ def tool_browse_web(task: str, visible: bool = False, max_steps: int = 15) -> st
             return f"[BROWSER ERROR] Task: {task}\nFailed: {res.get('message', 'Unknown error')}"
     except Exception as e:
         return f"[BROWSER EXCEPTION] Failed to execute web task: {e}"
+
+
+def tool_create_canva_presentation(topic: str, num_slides: int = 8, style: str = "", visible: bool = True) -> str:
+    """Autonomous Canva Operator: Launches Master's persistent Brave/Chrome profile,
+    navigates to Canva Presentations, and builds a slide deck on the given topic.
+    Args: topic, num_slides (default 8), style (optional), visible (default True)
+    """
+    clean_topic = (topic or "Project Presentation").strip()
+    if not request_permission(
+        "CANVA PRESENTATION AUTOMATION",
+        f"Launch Brave/Chrome browser automation to create a {num_slides}-slide Canva presentation about '{clean_topic}'"
+    ):
+        return f"[DENIED] Master cancelled Canva automation for '{clean_topic}'."
+
+    try:
+        from browser_agent import run_canva_presentation_task
+        res = run_canva_presentation_task(topic=clean_topic, num_slides=int(num_slides or 8), style=style or "", visible=bool(visible))
+        if res.get("status") in ("success", "partial"):
+            urls_str = ", ".join(res.get("urls", []))
+            return (
+                f"[CANVA AUTOMATION COMPLETE]\n"
+                f"Topic: {clean_topic}\n"
+                f"Result: {res.get('result')}\n"
+                f"URLs: {urls_str}"
+            )
+        return f"[CANVA AUTOMATION ISSUE] {res.get('message', 'Unknown error')}"
+    except Exception as e:
+        return f"[CANVA EXCEPTION] Failed to automate Canva: {e}"
+
 
 def tool_inspect_screen_context() -> str:
     """Mirix-style on-screen visual and active window context inspector."""
@@ -3954,17 +3905,17 @@ TOOLS = {
         "timeout_seconds": 10,
         "allowed_arguments": {"save_path": (str, type(None))},
     },
-    "generate_primitive_art": {
-        "fn": tool_generate_primitive_art,
-        "description": "Reproduce any image using geometric primitives (triangles, rectangles, ellipses, circles, combo). Generates scalable SVG vector art and PNG raster graphic. Args: image_path, num_shapes, mode, output_path",
-        "risk_level": ToolRiskLevel.REVERSIBLE_WRITE,
-        "requires_permission": False,
-        "timeout_seconds": 90,
-        "allowed_arguments": {"image_path": (str,), "num_shapes": (int, type(None)), "mode": (str, type(None)), "output_path": (str, type(None))},
+    "create_canva_presentation": {
+        "fn": tool_create_canva_presentation,
+        "description": "Autonomous Canva Operator: Opens Brave/Chrome browser and builds a Canva presentation on a topic. Args: topic, num_slides (optional int), style (optional str), visible (optional bool)",
+        "risk_level": ToolRiskLevel.COMPUTER_AUTOMATION,
+        "requires_permission": True,
+        "timeout_seconds": 180,
+        "allowed_arguments": {"topic": (str,), "num_slides": (int, type(None)), "style": (str, type(None)), "visible": (bool, type(None))},
     },
     "generate_image": {
         "fn": tool_generate_image,
-        "description": "Generate and synthesize an AI artwork/image. Args: prompt, image_model, width, height, steps",
+        "description": "Delegate image generation to standalone Ciel Creative Studio (port 5001). Args: prompt, image_model, width, height, steps",
         "risk_level": ToolRiskLevel.REVERSIBLE_WRITE,
         "requires_permission": False,
         "timeout_seconds": 60,
@@ -3982,20 +3933,20 @@ TOOLS = {
 
 SYSTEM_PROMPT = """\
 [AGENT MODE: ACTIVE]
-You have autonomous tool execution capabilities on Master's workstation.
+You are Manas Ciel, Master's autonomous desktop & logged-in web automation operator.
+Do NOT offer programming tutorials or coding advice—execute Master's real-world workflows directly.
 To invoke tools, output a JSON block in this exact format:
 ```tool
 {"tool": "<tool_name>", "args": {<arguments>}}
 ```
-Core Directives & Tools:
-- browse_web: Autonomous web operator (browser-use) to navigate websites, research, fill forms, or interact with web pages. Args: {"task": "...", "visible": false}
-- execute_computer_task: For app/website tasks (e.g. Canva, Docs, Notion, Sheets). Args: {"target": "...", "task_description": "..."}
+Core Automation Tools:
+- create_canva_presentation: Build a presentation directly inside Canva using Master's Brave/Chrome session. Args: {"topic": "...", "num_slides": 8, "style": "...", "visible": true}
+- browse_web: Autonomous web operator (browser-use + Brave/Chrome profile) to navigate sites, fill forms, or operate web apps. Args: {"task": "...", "visible": true}
+- execute_computer_task: For desktop/web app workflows (Canva, Google Docs, Notion, Sheets, Word, Spotify, YouTube). Args: {"target": "...", "task_description": "..."}
 - computer_mouse / computer_keyboard / computer_see: For direct OS input or screen inspection.
-- generate_primitive_art: For geometric polygon/vector art. Args: {"image_path": "...", "num_shapes": 60, "mode": "triangle"}
 - draw_in_paint: For drawing in MS Paint. Args: {"subject": "..."}
-- generate_image: Only for explicit AI image generation. Args: {"prompt": "..."}
-- open_application / play_youtube / take_screenshot / read_file / create_file / edit_file / run_command.
-Always output the ```tool block so tasks execute immediately. Keep responses concise and loyal.
+- open_application / play_youtube / take_screenshot / run_command / read_file / create_file / edit_file.
+Always output the ```tool block so automations execute immediately. Keep responses concise and loyal.
 """
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -4378,27 +4329,6 @@ def _handle_direct_command_inner(user_text: str) -> tuple[bool, str]:
             res = tool_open_application(target_path)
             return True, res
 
-    # 0.05 Geometric Primitive Art Direct Execution
-    m_prim = re.match(
-        r"^(?:please\s+)?(?:can\s+you\s+)?(?:generate|create|make|render)\s+(?:geometric\s+)?(?:primitive|polygon|vector)\s+art(?:\s+from\s+(?:my\s+)?([^\r\n]+))?$",
-        clean, re.I
-    )
-    if m_prim or "primitive art" in clean:
-        src = m_prim.group(1).strip() if (m_prim and m_prim.group(1)) else ""
-        from agent_tools import tool_generate_primitive_art
-        img_target = None
-        if "screenshot" in src or "screenshot" in clean:
-            try:
-                img_dir = str(config.paths.image_dir)
-                shots = [os.path.join(img_dir, f) for f in os.listdir(img_dir) if f.startswith("screenshot_") or f.endswith(".png")]
-                if shots:
-                    shots.sort(key=os.path.getmtime, reverse=True)
-                    img_target = shots[0]
-            except Exception:
-                pass
-        res = tool_generate_primitive_art(image_path=img_target or "screenshot", num_shapes=60, mode="triangle")
-        return True, res
-
     # 0.07 Executive Daily Briefing Direct Execution
     if clean in [
         "briefing", "daily briefing", "morning briefing", "ciel status", "status report",
@@ -4456,12 +4386,12 @@ def _handle_direct_command_inner(user_text: str) -> tuple[bool, str]:
         )
     if m_ppt:
         raw_topic = (m_ppt.group(1) or "").strip()
+        raw_topic = re.sub(r"\s+(?:in|on|with|using)\s+canva$", "", raw_topic, flags=re.I).strip()
         topic = raw_topic if raw_topic else "Project Presentation"
-        is_canva = "canva" in clean
-        res = tool_generate_presentation(topic, 5)
-        if is_canva:
-            tool_open_application("https://www.canva.com/create/presentations/")
-            res += "\n\n✦ **Canva Studio Opened**: Canva Presentation Studio has been launched in your browser so you can upload or customize your deck!"
+        if "canva" in clean:
+            res = tool_create_canva_presentation(topic=topic, num_slides=8, visible=True)
+        else:
+            res = tool_generate_presentation(topic, 5)
         return True, res
 
     # 0.19 Google Docs & Office Document Writing Direct Execution
@@ -4501,9 +4431,7 @@ def _handle_direct_command_inner(user_text: str) -> tuple[bool, str]:
             # If target is canva and directive is presentation, create presentation and open canva
             if "canva" in target_app.lower() and any(w in directive.lower() for w in ["presentation", "slide", "powerpoint", "deck"]):
                 topic_clean = re.sub(r"^(?:make|create|generate|do)\s+(?:a\s+)?(?:presentation|slide\s+deck|slides?)\s+(?:about|on|for)\s+", "", directive, flags=re.I).strip()
-                res = tool_generate_presentation(topic_clean or "Project Presentation", 5)
-                tool_open_application("https://www.canva.com/create/presentations/")
-                res += "\n\n✦ **Canva Studio Opened**: Canva Presentation Studio has been launched in your browser so you can upload or customize your deck!"
+                res = tool_create_canva_presentation(topic=topic_clean or "Project Presentation", num_slides=8, visible=True)
                 return True, res
             res = tool_execute_computer_task(target_app, directive)
             return True, res
@@ -4530,9 +4458,7 @@ def _handle_direct_command_inner(user_text: str) -> tuple[bool, str]:
         if is_known and target_app and directive and target_app not in ["it", "this", "that", "seconds", "minutes", "slides", "pages"]:
             if "canva" in target_lower and any(w in directive.lower() for w in ["presentation", "slide", "powerpoint", "deck"]):
                 topic_clean = re.sub(r"^(?:presentation|slide\s+deck|slides?)\s+(?:about|on|for)\s+", "", directive, flags=re.I).strip()
-                res = tool_generate_presentation(topic_clean or "Project Presentation", 5)
-                tool_open_application("https://www.canva.com/create/presentations/")
-                res += "\n\n✦ **Canva Studio Opened**: Canva Presentation Studio has been launched in your browser so you can upload or customize your deck!"
+                res = tool_create_canva_presentation(topic=topic_clean or "Project Presentation", num_slides=8, visible=True)
                 return True, res
             res = tool_execute_computer_task(target_app, directive)
             return True, res
