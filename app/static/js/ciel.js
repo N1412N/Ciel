@@ -2679,6 +2679,31 @@
     if (popup) popup.style.display = 'none';
   }
 
+  function applySlashCommandItem(item, allowAutoSend = true) {
+    if (!item) return;
+    const cmd = item.dataset.cmd || '';
+    const autoSend = allowAutoSend && item.dataset.auto === '1';
+    const input = $('chat-input');
+    input.value = cmd;
+    hideSlashCmdPopup();
+    if (autoSend) {
+      sendChatMessage();
+    } else {
+      input.focus();
+    }
+  }
+
+  function moveSlashCmdSelection(delta) {
+    const popup = $('slash-cmd-popup');
+    if (!popup || popup.style.display === 'none') return;
+    const items = Array.from(popup.querySelectorAll('.slash-cmd-item'));
+    if (!items.length) return;
+    const curIdx = Math.max(0, items.findIndex(el => el.classList.contains('active')));
+    items[curIdx].classList.remove('active');
+    const nextIdx = (curIdx + delta + items.length) % items.length;
+    items[nextIdx].classList.add('active');
+  }
+
   function updateSlashCmdPopup(val) {
     const popup = $('slash-cmd-popup');
     if (!popup) return;
@@ -2702,16 +2727,7 @@
     popup.querySelectorAll('.slash-cmd-item').forEach(item => {
       item.addEventListener('mousedown', (e) => {
         e.preventDefault();
-        const cmd = item.dataset.cmd;
-        const autoSend = item.dataset.auto === '1';
-        const input = $('chat-input');
-        input.value = cmd;
-        hideSlashCmdPopup();
-        if (autoSend) {
-          sendChatMessage();
-        } else {
-          input.focus();
-        }
+        applySlashCommandItem(item, true);
       });
     });
   }
@@ -2925,13 +2941,38 @@
 
     $('chat-input').addEventListener('keydown', (e) => {
       const popup = $('slash-cmd-popup');
-      if (popup && popup.style.display !== 'none' && e.key === 'Tab') {
-        const activeItem = popup.querySelector('.slash-cmd-item.active');
-        if (activeItem) {
+      const popupOpen = popup && popup.style.display !== 'none';
+      if (popupOpen) {
+        if (e.key === 'ArrowDown') {
           e.preventDefault();
-          $('chat-input').value = activeItem.dataset.cmd;
+          moveSlashCmdSelection(1);
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          moveSlashCmdSelection(-1);
+          return;
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
           hideSlashCmdPopup();
           return;
+        }
+        if (e.key === 'Tab') {
+          const activeItem = popup.querySelector('.slash-cmd-item.active');
+          if (activeItem) {
+            e.preventDefault();
+            applySlashCommandItem(activeItem, false);
+            return;
+          }
+        }
+        if (e.key === 'Enter' && !e.shiftKey) {
+          const activeItem = popup.querySelector('.slash-cmd-item.active');
+          if (activeItem) {
+            e.preventDefault();
+            applySlashCommandItem(activeItem, true);
+            return;
+          }
         }
       }
       if (e.key === 'Enter' && !e.shiftKey) {

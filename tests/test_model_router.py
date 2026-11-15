@@ -30,6 +30,9 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual(model, config.ollama.default_model)
         self.assertIn("Primary", label)
 
+        model, reason, label = self.router.classify_task("what should I focus on?")
+        self.assertEqual(model, config.ollama.default_model)
+
     def test_classify_deep_reasoning_request(self):
         model, reason, label = self.router.classify_task("think deeply and provide a mathematical proof")
         self.assertEqual(model, "qwen3:latest")

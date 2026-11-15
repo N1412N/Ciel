@@ -251,12 +251,25 @@ class ModelRouter:
             "build ", "fastapi", "backend", "frontend", "refactor", "debug",
             "implement", "function", "class ", "def ", "api", "database", "sql",
             "python", "javascript", "typescript", "architecture", "algorithm",
-            "explain", "analyze", "compare", "design"
+            "explain", "analyze", "compare", "design", "summarize", "check",
+            "what", "why", "how", "should", "focus", "plan", "brief"
         ]
+        words = text.split()
+        is_trivial_greeting_or_math = (
+            len(words) <= 4
+            and (
+                bool(re.fullmatch(r"[\d\s+\-*/().=?]+", text))
+                or any(g == text or text.startswith(g + " ") for g in ("hi", "hello", "hey", "yo", "thanks", "thank you", "ok", "okay", "bye", "ping", "test"))
+            )
+        )
         has_complex_signal = (
-            bool(code and code.strip())
-            or any(s in text for s in automation_and_coding_signals)
-            or len(text.split()) > 10
+            not is_trivial_greeting_or_math
+            and (
+                bool(code and code.strip())
+                or any(s in text for s in automation_and_coding_signals)
+                or len(words) > 4
+                or "?" in text
+            )
         )
         if has_complex_signal:
             return config.ollama.default_model, "Autonomous intelligence & engineering", "7B Core (Primary Engine)"
