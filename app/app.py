@@ -39,6 +39,7 @@ import speech_recognition as sr
 from flask import Flask, Response, jsonify, render_template, request, send_from_directory
 
 from security import SecurityError, safe_int, workspace_path
+from prompt_builder import load_profile, save_profile, build_system_prompt
 
 from agent_tools import (
     SYSTEM_PROMPT,
@@ -1347,6 +1348,8 @@ def api_chat():
     messages    = data.get("messages", [])
     model_req   = data.get("model", "auto")
     agent_mode  = bool(data.get("agent_mode", True))
+    assistant_mode = data.get("assistant_mode")
+    voice_mode  = bool(data.get("voice_mode", False))
     is_ndjson = (
         request.headers.get("Accept") == "application/x-ndjson"
         or data.get("format") == "ollama"
@@ -1376,15 +1379,6 @@ def api_chat():
         log.error(f"[DirectCommand] Interceptor error: {e}")
 
     routed_label = None
-
-    memory_ctx = get_memory_context()
-    sys_content = CIEL_SYSTEM_PROMPT
-    if memory_ctx:
-        sys_content += f"\n\n{memory_ctx}"
-    if agent_mode:
-        sys_content += "\n\n" + SYSTEM_PROMPT
-    else:
-        sys_content += "\n\n[AGENT MODE: OFF] Master has set Agent Mode to OFF. Do not execute tools or modify/access files unless Master enables Agent Mode."
 
     if not isinstance(messages, list) or len(messages) > 100:
         return jsonify({"status": "error", "message": "messages must be a list with at most 100 items"}), 400
@@ -1469,8 +1463,6 @@ def api_chat():
                     msg["images"] = clean_imgs
                 break
 
-    final_msgs = [{"role": "system", "content": sys_content}] + compacted
-
     # Determine active provider and model
     cfg_prov, cfg_model, cfg_key, cfg_base = model_router.brain_manager.get_effective_provider()
     if model_req and model_req not in ("ciel-auto", "auto", "", None) and ":" in model_req:
@@ -1486,6 +1478,17 @@ def api_chat():
     else:
         provider = "ollama"
         model, routed_label = route_model_for_task(user_last)
+
+    sys_content = build_system_prompt(
+        user_msg=user_last,
+        model_name=model,
+        agent_mode=agent_mode,
+        agent_system_prompt=SYSTEM_PROMPT,
+        assistant_mode=assistant_mode,
+        voice_mode=voice_mode,
+        fallback_memories=load_memory(),
+    )
+    final_msgs = [{"role": "system", "content": sys_content}] + compacted
 
     def generate():
         _active_abort_event.clear()
@@ -2428,6 +2431,15 @@ def api_delete_memory(mem_id):
 def api_clear_memory():
     save_memory([])
     return jsonify({"status": "success", "message": "All memories cleared."})
+
+
+@app.route("/api/profile", methods=["GET", "POST"])
+def api_profile():
+    if request.method == "GET":
+        return jsonify({"status": "success", "profile": load_profile()})
+    data = request.json or {}
+    profile = save_profile(data)
+    return jsonify({"status": "success", "profile": profile})
 
 @app.route("/api/ollama/start", methods=["POST"])
 def api_ollama_start():

@@ -1017,6 +1017,64 @@ html, body {
   color: var(--indigo);
 }
 
+.assistant-mode-select {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  cursor: pointer;
+  outline: none;
+  transition: all 0.2s;
+}
+.assistant-mode-select:hover,
+.assistant-mode-select:focus {
+  border-color: rgba(6, 182, 212, 0.5);
+  background: rgba(6, 182, 212, 0.12);
+}
+.assistant-mode-select option {
+  background: #0d111a;
+  color: var(--text-primary);
+}
+
+.slash-cmd-popup {
+  position: relative;
+  margin-bottom: 8px;
+  background: rgba(13, 17, 26, 0.96);
+  border: 1px solid rgba(6, 182, 212, 0.35);
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(16px);
+  z-index: 25;
+}
+.slash-cmd-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+.slash-cmd-item:hover,
+.slash-cmd-item.active {
+  background: rgba(6, 182, 212, 0.16);
+}
+.slash-cmd-name {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--cyan);
+}
+.slash-cmd-desc {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
 .composer-btn-group {
   display: flex;
   align-items: center;

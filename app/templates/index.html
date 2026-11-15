@@ -460,13 +460,14 @@
               <button class="followup-cancel-btn" id="btn-cancel-followup" title="Finish voice window"><i class="fas fa-times"></i></button>
             </div>
             <div class="voice-glow-beam" id="voice-glow-beam"></div>
+            <div class="slash-cmd-popup" id="slash-cmd-popup" style="display:none;"></div>
             <div class="composer-glass has-border-beam" id="composer-glass">
               <div class="border-beam-glow" id="composer-border-beam"></div>
               <div class="composer-top-row">
                 <textarea 
                   class="composer-textarea" 
                   id="chat-input" 
-                  placeholder="Ask Ciel anything, execute commands, run tools, or write code... (Shift+Enter for newline)"
+                  placeholder="Ask Ciel anything, type / for commands, or write code... (Shift+Enter for newline)"
                   rows="1"
                 ></textarea>
               </div>
@@ -476,6 +477,12 @@
                     <i class="fas fa-shield-alt"></i>
                     <span>Agent Mode ON</span>
                   </div>
+                  <select class="assistant-mode-select" id="assistant-mode-select" title="Assistant Persona Mode">
+                    <option value="executive">Executive</option>
+                    <option value="engineer">Engineer</option>
+                    <option value="study">Study</option>
+                    <option value="companion">Companion</option>
+                  </select>
                 </div>
 
                 <div class="composer-btn-group">
@@ -978,6 +985,44 @@
                 <button class="ide-action-btn" id="btn-purge-models" title="Unload models from memory">
                   <i class="fas fa-broom"></i> Free VRAM
                 </button>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <div class="card-title"><i class="fas fa-user-cog"></i> Personal Profile &amp; Custom Instructions</div>
+              <div class="settings-form-grid" style="display:flex; flex-direction:column; gap:10px; margin-top:8px;">
+                <label style="font-size:12px; color:var(--text-muted);">Preferred Name / Title
+                  <input type="text" id="profile-user-name" class="ide-input" placeholder="Master" style="width:100%; margin-top:4px;" />
+                </label>
+                <label style="font-size:12px; color:var(--text-muted);">Preferred Browser
+                  <input type="text" id="profile-preferred-browser" class="ide-input" placeholder="Brave" style="width:100%; margin-top:4px;" />
+                </label>
+                <div style="display:flex; gap:10px;">
+                  <label style="flex:1; font-size:12px; color:var(--text-muted);">Default Mode
+                    <select id="profile-default-mode" class="ide-input" style="width:100%; margin-top:4px;">
+                      <option value="executive">Executive</option>
+                      <option value="engineer">Engineer</option>
+                      <option value="study">Study</option>
+                      <option value="companion">Companion</option>
+                    </select>
+                  </label>
+                  <label style="flex:1; font-size:12px; color:var(--text-muted);">Response Style
+                    <select id="profile-response-style" class="ide-input" style="width:100%; margin-top:4px;">
+                      <option value="concise">Concise</option>
+                      <option value="balanced">Balanced</option>
+                      <option value="detailed">Detailed</option>
+                    </select>
+                  </label>
+                </div>
+                <label style="font-size:12px; color:var(--text-muted);">Custom Instructions
+                  <textarea id="profile-custom-instructions" class="ide-input" rows="3" placeholder="e.g., Prefer Python over Node, summarize PRs in bullet points..." style="width:100%; margin-top:4px; resize:vertical;"></textarea>
+                </label>
+                <div style="display:flex; align-items:center; gap:10px;">
+                  <button class="ide-action-btn" id="btn-save-profile">
+                    <i class="fas fa-save"></i> Save Profile
+                  </button>
+                  <span id="profile-save-status" style="font-size:12px; color:var(--accent-cyan);"></span>
+                </div>
               </div>
             </div>
 

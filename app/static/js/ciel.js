@@ -23,6 +23,7 @@
     models: [],
     selectedModel: 'ciel-auto',
     agentMode: true,
+    assistantMode: localStorage.getItem('ciel_assistant_mode') || 'executive',
     handsfreeDirectAction: localStorage.getItem('ciel_handsfree_direct') !== 'false',
     ttsEnabled: false,
     wakeActive: false,
@@ -1215,8 +1216,46 @@
 
   async function sendChatMessage(promptText = null) {
     const input = $('chat-input');
-    const text = (promptText || input.value).trim();
+    let text = (promptText || input.value).trim();
     if (!text || state.isGenerating) return;
+    hideSlashCmdPopup();
+
+    // Handle /remember <fact> directly
+    if (/^\/remember\s+/i.test(text)) {
+      const fact = text.replace(/^\/remember\s+/i, '').trim();
+      input.value = '';
+      input.style.height = 'auto';
+      if (fact) {
+        try {
+          const res = await fetch('/api/memory', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fact, category: 'preference' })
+          });
+          if (res.ok) {
+            showToast('Saved to Ciel Memory', 'success');
+            if (typeof loadMemories === 'function') loadMemories();
+          } else {
+            showToast('Failed to save memory', 'error');
+          }
+        } catch (e) {
+          showToast('Memory save error', 'error');
+        }
+      }
+      return;
+    }
+
+    // Expand slash-command shortcuts
+    const slashExpansions = {
+      '/brief': 'Give me a concise status briefing of my current workspace, active tasks, and recent files.',
+      '/screen': 'Take a screenshot of my screen and summarize what I am currently working on.',
+      '/fix': 'Check the current workspace for errors or failing tests and propose or apply a fix.',
+      '/focus': 'Switch to a distraction-free focus check-in: what is the single highest-priority task right now?'
+    };
+    const lowerCmd = text.toLowerCase();
+    if (slashExpansions[lowerCmd]) {
+      text = slashExpansions[lowerCmd];
+    }
 
     input.value = '';
     input.style.height = 'auto';
@@ -1257,7 +1296,9 @@
           messages: state.messages.filter(m => !m.wasAborted && (m.role !== 'ciel' || (m.content && m.content.trim()))).map(m => ({ role: m.role === 'ciel' ? 'assistant' : 'user', content: m.content })), 
           images: attachedImg ? [attachedImg] : [],
           model: state.selectedModel,
-          agent_mode: state.agentMode
+          agent_mode: state.agentMode,
+          assistant_mode: state.assistantMode,
+          voice_mode: Boolean(state.ttsEnabled || state.wakeActive || state.continuousVoice)
         }),
         signal: abortController.signal
       });
@@ -2625,12 +2666,117 @@
   }
 
   // --- SETTINGS VIEW LOGIC & JARVIS AUTHORITY AUDIT ---
+  const SLASH_COMMANDS = [
+    { cmd: '/brief', desc: 'Workspace & active task briefing', autoSend: true },
+    { cmd: '/screen', desc: 'Capture screen & summarize context', autoSend: true },
+    { cmd: '/fix', desc: 'Check workspace for errors & fix', autoSend: true },
+    { cmd: '/remember ', desc: 'Save a fact or preference to memory', autoSend: false },
+    { cmd: '/focus', desc: 'Quick priority check-in', autoSend: true }
+  ];
+
+  function hideSlashCmdPopup() {
+    const popup = $('slash-cmd-popup');
+    if (popup) popup.style.display = 'none';
+  }
+
+  function updateSlashCmdPopup(val) {
+    const popup = $('slash-cmd-popup');
+    if (!popup) return;
+    if (!val.startsWith('/') || val.includes('\n')) {
+      popup.style.display = 'none';
+      return;
+    }
+    const query = val.toLowerCase();
+    const matches = SLASH_COMMANDS.filter(c => c.cmd.toLowerCase().startsWith(query));
+    if (!matches.length) {
+      popup.style.display = 'none';
+      return;
+    }
+    popup.innerHTML = matches.map((c, idx) => `
+      <div class="slash-cmd-item${idx === 0 ? ' active' : ''}" data-cmd="${escapeHtml(c.cmd)}" data-auto="${c.autoSend ? '1' : '0'}">
+        <span class="slash-cmd-name">${escapeHtml(c.cmd.trim())}</span>
+        <span class="slash-cmd-desc">${escapeHtml(c.desc)}</span>
+      </div>
+    `).join('');
+    popup.style.display = 'block';
+    popup.querySelectorAll('.slash-cmd-item').forEach(item => {
+      item.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        const cmd = item.dataset.cmd;
+        const autoSend = item.dataset.auto === '1';
+        const input = $('chat-input');
+        input.value = cmd;
+        hideSlashCmdPopup();
+        if (autoSend) {
+          sendChatMessage();
+        } else {
+          input.focus();
+        }
+      });
+    });
+  }
+
+  async function loadPersonalProfile() {
+    try {
+      const res = await fetch('/api/profile');
+      if (!res.ok) return;
+      const data = await res.json();
+      const p = data.profile || {};
+      if ($('profile-user-name')) $('profile-user-name').value = p.user_name || 'Master';
+      if ($('profile-preferred-browser')) $('profile-preferred-browser').value = p.preferred_browser || 'Brave';
+      if ($('profile-default-mode')) $('profile-default-mode').value = p.default_mode || 'executive';
+      if ($('profile-response-style')) $('profile-response-style').value = p.response_style || 'concise';
+      if ($('profile-custom-instructions')) $('profile-custom-instructions').value = p.custom_instructions || '';
+      if (!localStorage.getItem('ciel_assistant_mode') && p.default_mode) {
+        state.assistantMode = p.default_mode;
+      }
+      if ($('assistant-mode-select')) {
+        $('assistant-mode-select').value = state.assistantMode || 'executive';
+      }
+    } catch (e) {
+      console.warn('Profile load failed:', e);
+    }
+  }
+
+  async function savePersonalProfile() {
+    const statusEl = $('profile-save-status');
+    const payload = {
+      user_name: ($('profile-user-name')?.value || '').trim() || 'Master',
+      preferred_browser: ($('profile-preferred-browser')?.value || '').trim() || 'Brave',
+      default_mode: $('profile-default-mode')?.value || 'executive',
+      response_style: $('profile-response-style')?.value || 'concise',
+      custom_instructions: ($('profile-custom-instructions')?.value || '').trim()
+    };
+    try {
+      const res = await fetch('/api/profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        state.assistantMode = payload.default_mode;
+        localStorage.setItem('ciel_assistant_mode', payload.default_mode);
+        if ($('assistant-mode-select')) $('assistant-mode-select').value = payload.default_mode;
+        if (statusEl) {
+          statusEl.textContent = 'Saved!';
+          setTimeout(() => { statusEl.textContent = ''; }, 2500);
+        }
+        showToast('Personal profile saved', 'success');
+      } else {
+        showToast('Failed to save profile', 'error');
+      }
+    } catch (e) {
+      showToast('Error saving profile', 'error');
+    }
+  }
+
   async function loadSettingsInfo() {
     try {
       const res = await fetch('/api/version');
       const data = await res.json();
       if ($('settings-version')) $('settings-version').textContent = data.version || '5.4.0';
     } catch (e) {}
+    loadPersonalProfile();
     loadAuthorityAuditLog();
   }
 
@@ -2778,6 +2924,16 @@
     $('btn-composer-mic').addEventListener('click', triggerVoiceInput);
 
     $('chat-input').addEventListener('keydown', (e) => {
+      const popup = $('slash-cmd-popup');
+      if (popup && popup.style.display !== 'none' && e.key === 'Tab') {
+        const activeItem = popup.querySelector('.slash-cmd-item.active');
+        if (activeItem) {
+          e.preventDefault();
+          $('chat-input').value = activeItem.dataset.cmd;
+          hideSlashCmdPopup();
+          return;
+        }
+      }
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         sendChatMessage();
@@ -2789,6 +2945,7 @@
       if (followupAbortController) cancelVoiceFollowupWindow(true);
       chatInput.style.height = 'auto';
       chatInput.style.height = Math.min(chatInput.scrollHeight, 180) + 'px';
+      updateSlashCmdPopup(chatInput.value);
     });
 
     // Starter Prompts
@@ -2814,6 +2971,21 @@
         showToast('Agent Tools Disabled', 'info');
       }
     });
+
+    // Assistant Mode Selector & Personal Profile
+    const modeSelect = $('assistant-mode-select');
+    if (modeSelect) {
+      modeSelect.value = state.assistantMode || 'executive';
+      modeSelect.addEventListener('change', () => {
+        state.assistantMode = modeSelect.value;
+        localStorage.setItem('ciel_assistant_mode', state.assistantMode);
+        showToast(`Assistant Mode: ${state.assistantMode}`, 'info');
+      });
+    }
+    if ($('btn-save-profile')) {
+      $('btn-save-profile').addEventListener('click', savePersonalProfile);
+    }
+    loadPersonalProfile();
 
     // Topbar Voice Controls
         $('btn-mic').addEventListener('click', triggerVoiceInput);
