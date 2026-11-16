@@ -2950,7 +2950,7 @@ def tool_ecc_agent_run(agent_name: str, target: str = "") -> str:
         resp = requests.post(
             "http://127.0.0.1:11434/api/generate",
             json={
-                "model": "qwen2.5-coder:1.5b",
+                "model": config.ollama.fast_model,
                 "prompt": prompt,
                 "stream": False,
                 "options": {"temperature": 0.2, "num_predict": 700}

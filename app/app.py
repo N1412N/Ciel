@@ -1106,9 +1106,11 @@ def api_tags():
     """Ollama-compatible /api/tags endpoint allowing external tools (like ciel-jarvis-taskbar) to discover Ciel models."""
     default_models = [
         {"name": "ciel-auto", "model": "ciel-auto", "details": {"format": "router", "family": "ciel", "parameter_size": "Auto"}},
-        {"name": "qwen2.5-coder:7b", "model": "qwen2.5-coder:7b", "details": {"format": "gguf", "family": "qwen2.5", "parameter_size": "7B"}},
+        {"name": config.ollama.default_model, "model": config.ollama.default_model, "details": {"format": "gguf", "family": "qwen2.5", "parameter_size": "7B"}},
+        {"name": "qwen3:4b", "model": "qwen3:4b", "details": {"format": "gguf", "family": "qwen3", "parameter_size": "4B"}},
         {"name": "qwen3:latest", "model": "qwen3:latest", "details": {"format": "gguf", "family": "qwen3", "parameter_size": "Deep Reasoning"}},
-        {"name": "qwen2.5-coder:1.5b", "model": "qwen2.5-coder:1.5b", "details": {"format": "gguf", "family": "qwen2.5", "parameter_size": "1.5B"}},
+        {"name": config.ollama.fast_model, "model": config.ollama.fast_model, "details": {"format": "gguf", "family": "qwen2.5", "parameter_size": "1.5B"}},
+        {"name": config.ollama.vision_model, "model": config.ollama.vision_model, "details": {"format": "gguf", "family": "qwen3-vl", "parameter_size": "4B Vision"}},
     ]
     try:
         r = requests.get(f"{OLLAMA_API_URL}/api/tags", timeout=2)
@@ -1312,7 +1314,7 @@ def api_chat():
     # Determine active provider and model
     cfg_prov, cfg_model, cfg_key, cfg_base = model_router.brain_manager.get_effective_provider()
     if model_req and model_req not in ("ciel-auto", "auto", "", None) and ":" in model_req:
-        # Explicit local model requested (e.g. qwen2.5-coder:7b)
+        # Explicit local model requested (e.g. qwen2.5:7b)
         provider = "ollama"
         model = model_req
         routed_label = f"Local ({model_req})"

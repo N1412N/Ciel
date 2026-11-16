@@ -154,9 +154,9 @@ class TestOllamaCompatibilityBridge(unittest.TestCase):
         self.assertIn("models", data)
         model_names = [m.get("name") for m in data["models"]]
         self.assertIn("ciel-auto", model_names)
-        self.assertIn("qwen2.5-coder:7b", model_names)
+        self.assertIn("qwen2.5:7b", model_names)
         self.assertIn("qwen3:latest", model_names)
-        self.assertIn("qwen2.5-coder:1.5b", model_names)
+        self.assertIn("qwen2.5:1.5b", model_names)
 
 
 if __name__ == "__main__":

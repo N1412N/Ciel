@@ -151,7 +151,7 @@
       openai_base_url: ($('brain-openai-base') ? $('brain-openai-base').value : 'https://api.openai.com/v1').trim(),
       openai_api_key: ($('brain-openai-key') ? $('brain-openai-key').value : '').trim(),
       openai_model: ($('brain-openai-model') ? $('brain-openai-model').value : 'gpt-4o-mini').trim(),
-      ollama_model: $('brain-ollama-model') ? $('brain-ollama-model').value : 'qwen2.5-coder:7b',
+      ollama_model: $('brain-ollama-model') ? $('brain-ollama-model').value : 'qwen2.5:7b',
       fallback_to_ollama: $('brain-fallback-ollama') ? $('brain-fallback-ollama').checked : true
     };
 

@@ -112,10 +112,10 @@ class PathConfig:
 @dataclass
 class OllamaConfig:
     api_url: str = field(default_factory=lambda: _get_env_str("OLLAMA_API_URL", "http://127.0.0.1:11434"))
-    default_model: str = field(default_factory=lambda: _get_env_str("OLLAMA_DEFAULT_MODEL", "qwen2.5-coder:7b"))
-    fast_model: str = field(default_factory=lambda: _get_env_str("OLLAMA_FAST_MODEL", "qwen2.5-coder:1.5b"))
+    default_model: str = field(default_factory=lambda: _get_env_str("OLLAMA_DEFAULT_MODEL", "qwen2.5:7b"))
+    fast_model: str = field(default_factory=lambda: _get_env_str("OLLAMA_FAST_MODEL", "qwen2.5:1.5b"))
     reasoning_model: str = field(default_factory=lambda: _get_env_str("OLLAMA_REASONING_MODEL", "qwen3:latest"))
-    vision_model: str = field(default_factory=lambda: _get_env_str("OLLAMA_VISION_MODEL", "llava:7b"))
+    vision_model: str = field(default_factory=lambda: _get_env_str("OLLAMA_VISION_MODEL", "qwen3-vl:4b"))
     timeout_seconds: int = field(default_factory=lambda: _get_env_int("OLLAMA_TIMEOUT_SECONDS", 120))
 
 

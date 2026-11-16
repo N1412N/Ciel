@@ -19,11 +19,11 @@ class ModelRouterTests(unittest.TestCase):
 
     def test_classify_trivial_command(self):
         model, reason, label = self.router.classify_task("hello")
-        self.assertEqual(model, "qwen2.5-coder:1.5b")
+        self.assertEqual(model, "qwen2.5:1.5b")
         self.assertIn("1.5B", label)
 
         model, reason, label = self.router.classify_task("15 * 4")
-        self.assertEqual(model, "qwen2.5-coder:1.5b")
+        self.assertEqual(model, "qwen2.5:1.5b")
 
     def test_classify_coding_and_general_task(self):
         model, reason, label = self.router.classify_task("Build a FastAPI backend service")

@@ -272,7 +272,7 @@ class ModelRouter:
         if has_complex_signal:
             return config.ollama.default_model, "Autonomous desktop & web workflow execution", "Primary Automation Engine (7B)"
 
-        return "qwen2.5-coder:1.5b", "Fast dialogue & desktop query", "1.5B Speed Core (Assistant)"
+        return config.ollama.fast_model, "Fast dialogue & desktop query", "1.5B Speed Core (Assistant)"
 
     def classify_local_task(self, prompt: str) -> Tuple[str, str, str]:
         return self.classify_task(prompt)
@@ -333,7 +333,7 @@ class ModelRouter:
         # Fallback to any installed local model
         installed = self.get_installed_models()
         fallback = None
-        for cand in ["qwen2.5-coder:7b", "hermes3:8b", "qwen2.5-coder:1.5b", "llama3.2:latest", "qwen3:4b"]:
+        for cand in ["qwen2.5:7b", "qwen3:4b", "hermes3:8b", "qwen2.5:1.5b", "llama3.2:latest"]:
             if cand in installed:
                 fallback = cand
                 break

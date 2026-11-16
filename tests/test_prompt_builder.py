@@ -53,7 +53,7 @@ class TestPromptBuilder(unittest.TestCase):
         })
         p = prompt_builder.build_system_prompt(
             user_msg="Check my tests",
-            model_name="qwen2.5-coder:7b",
+            model_name="qwen2.5:7b",
             agent_mode=True,
             agent_system_prompt="[TOOLS READY]",
             assistant_mode="operator",
