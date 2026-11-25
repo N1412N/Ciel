@@ -40,7 +40,12 @@ from flask import Flask, Response, jsonify, render_template, request, send_from_
 
 from security import SecurityError, safe_int, workspace_path
 from prompt_builder import load_profile, save_profile, build_system_prompt
-from automation_workflows import load_automations, add_automation, delete_automation
+from automation_workflows import load_automations, add_automation, delete_automation, get_automation_by_id
+from workflow_scheduler import (
+    load_schedules, add_schedule, toggle_schedule, delete_schedule,
+    run_automation_pipeline, build_windows_task_command, workflow_scheduler,
+)
+from personal_connectors import get_connectors_status
 
 from agent_tools import (
     SYSTEM_PROMPT,
@@ -2032,6 +2037,7 @@ def api_automations():
             prompt=data.get("prompt", ""),
             description=data.get("description", ""),
             category=data.get("category", "custom"),
+            steps=data.get("steps"),
         )
         return jsonify({"status": "success", "automation": entry})
     except ValueError as e:
@@ -2045,6 +2051,79 @@ def api_delete_automation(auto_id: str):
     return jsonify({"status": "error", "message": "Automation not found or built-in"}), 404
 
 
+@app.route("/api/automations/<auto_id>/run", methods=["POST"])
+def api_run_automation(auto_id: str):
+    wf = get_automation_by_id(auto_id)
+    if not wf:
+        return jsonify({"status": "error", "message": "Automation not found"}), 404
+    data = _json_object()
+    topic = (data.get("topic") or "").strip()
+
+    def _run_wf(task_ctx=None):
+        return run_automation_pipeline(wf, topic=topic, task_ctx=task_ctx)
+
+    task = task_manager.submit("automation_pipeline", _run_wf)
+    return jsonify({
+        "status": "queued",
+        "task_id": task.id,
+        "task": task.to_dict(),
+        "message": f"Started automation '{wf.get('name', auto_id)}'.",
+    }), 202
+
+
+@app.route("/api/schedules", methods=["GET", "POST"])
+def api_schedules():
+    if request.method == "GET":
+        return jsonify({"status": "success", "schedules": load_schedules()})
+    data = _json_object()
+    try:
+        entry = add_schedule(
+            automation_id=data.get("automation_id", ""),
+            frequency=data.get("frequency", "daily"),
+            time_of_day=data.get("time_of_day", "08:30"),
+            interval_minutes=safe_int(data.get("interval_minutes", 60), default=60, minimum=5, maximum=1440),
+            topic=data.get("topic", ""),
+            enabled=bool(data.get("enabled", True)),
+        )
+        entry["windows_task_cmd"] = build_windows_task_command(entry["automation_id"], entry["time_of_day"])
+        return jsonify({"status": "success", "schedule": entry})
+    except ValueError as e:
+        return jsonify({"status": "error", "message": str(e)}), 400
+
+
+@app.route("/api/schedules/<sched_id>/toggle", methods=["POST"])
+def api_toggle_schedule(sched_id: str):
+    updated = toggle_schedule(sched_id)
+    if updated is None:
+        return jsonify({"status": "error", "message": "Schedule not found"}), 404
+    return jsonify({"status": "success", "schedule": updated})
+
+
+@app.route("/api/schedules/<sched_id>", methods=["DELETE"])
+def api_delete_schedule(sched_id: str):
+    if delete_schedule(sched_id):
+        return jsonify({"status": "success"})
+    return jsonify({"status": "error", "message": "Schedule not found"}), 404
+
+
+@app.route("/api/connectors/status", methods=["GET"])
+def api_connectors_status():
+    return jsonify({"status": "success", **get_connectors_status()})
+
+
+@app.route("/api/canva/outline", methods=["POST"])
+def api_canva_outline():
+    data = _json_object()
+    topic = (data.get("topic") or "").strip()
+    if not topic:
+        return jsonify({"status": "error", "message": "Presentation topic is required"}), 400
+    num_slides = safe_int(data.get("num_slides", 8), default=8, minimum=3, maximum=20)
+    style = (data.get("style") or "").strip()
+    from browser_agent import generate_canva_outline
+    outline = generate_canva_outline(topic=topic, num_slides=num_slides, style=style)
+    return jsonify({"status": "success", "outline": outline})
+
+
 @app.route("/api/canva/presentation", methods=["POST"])
 def api_canva_presentation():
     data = _json_object()
@@ -2056,7 +2135,7 @@ def api_canva_presentation():
 
     def _run_canva(task_ctx=None):
         if task_ctx:
-            task_ctx.update_progress(15, f"Launching Brave/Chrome for Canva deck on '{topic}'...")
+            task_ctx.update_progress(15, f"Planning outline & launching Brave/Chrome for Canva deck on '{topic}'...")
         from browser_agent import run_canva_presentation_task
         res = run_canva_presentation_task(topic=topic, num_slides=num_slides, style=style, visible=True)
         if res.get("status") == "error":
@@ -2072,7 +2151,14 @@ def api_canva_presentation():
     }), 202
 
 
+@app.before_request
+def _ensure_scheduler_running():
+    if not app.testing and "unittest" not in sys.modules:
+        workflow_scheduler.start()
+
+
 if __name__ == "__main__":
+    workflow_scheduler.start()
     ip = get_local_ip()
     log.info("=" * 60)
     log.info(f"  Manas Ciel Studio v{APP_VERSION}")

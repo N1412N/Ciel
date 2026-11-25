@@ -43,7 +43,7 @@ def _get_mem0():
             "llm": {
                 "provider": "ollama",
                 "config": {
-                    "model": "hermes3:8b",
+                    "model": getattr(config.ollama, "fast_model", "qwen2.5:1.5b"),
                     "ollama_base_url": ollama_url
                 }
             },

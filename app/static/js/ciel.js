@@ -860,7 +860,11 @@
 
     // View specific hooks
     if (viewName === 'tasks') loadTasks();
-    if (viewName === 'automations') loadAutomations();
+    if (viewName === 'automations') {
+      loadAutomations();
+      loadSchedules();
+      loadConnectorsStatus();
+    }
     if (viewName === 'memory') loadMemories();
     if (viewName === 'settings') loadSettingsInfo();
 
@@ -1083,10 +1087,14 @@
       const slashExpansions = {
         '/brief': 'Summarize my active tasks and check workstation system telemetry.',
         '/screen': 'Take a screenshot of my screen and summarize what I am currently working on.',
-        '/focus': 'enable focus mode'
+        '/focus': 'enable focus mode',
+        '/gmail': 'check my gmail inbox',
+        '/calendar': 'check my google calendar for today'
       };
       const lowerCmd = text.toLowerCase();
-      if (slashExpansions[lowerCmd]) {
+      if (lowerCmd.startsWith('/gdoc ')) {
+        text = `Create a Google Doc with these notes: ${text.slice(6).trim()}`;
+      } else if (slashExpansions[lowerCmd]) {
         text = slashExpansions[lowerCmd];
       }
     }
@@ -1924,49 +1932,72 @@
     }
   }
 
-  // --- AUTOMATION WORKFLOWS & CANVA OPERATOR ---
+  // --- AUTOMATION WORKFLOWS, PIPELINES, SCHEDULER & CONNECTORS ---
   async function loadAutomations() {
     const grid = $('automations-grid');
-    if (!grid) return;
+    const schedSel = $('sched-automation-select');
+    if (!grid && !schedSel) return;
     try {
       const res = await fetch('/api/automations');
       const data = await res.json();
       const items = data.automations || [];
-      grid.innerHTML = items.map(a => `
-        <div class="task-card">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <span style="font-weight:700; color:#fff;"><i class="fas ${escapeHtml(a.icon || 'fa-robot')}" style="color:var(--cyan); margin-right:6px;"></i>${escapeHtml(a.name)}</span>
-            <span class="badge-ready" style="font-size:10px;">${escapeHtml((a.category || 'custom').toUpperCase())}</span>
-          </div>
-          <p style="font-size:12px; color:var(--text-muted); margin-bottom:12px;">${escapeHtml(a.description || a.prompt)}</p>
-          <div style="display:flex; gap:8px;">
-            <button class="ide-action-btn primary btn-run-auto" data-prompt="${escapeHtml(a.prompt)}" data-id="${escapeHtml(a.id)}">
-              <i class="fas fa-play"></i> Run
-            </button>
-            ${!a.builtin ? `<button class="ide-action-btn btn-del-auto" data-id="${escapeHtml(a.id)}"><i class="fas fa-trash"></i></button>` : ''}
-          </div>
-        </div>
-      `).join('');
+      if (schedSel) {
+        schedSel.innerHTML = items.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('');
+      }
+      if (grid) {
+        grid.innerHTML = items.map(a => {
+          const stepBadge = Array.isArray(a.steps) && a.steps.length
+            ? `<span class="badge-ready" style="font-size:10px; margin-left:4px;">${a.steps.length} STEPS</span>` : '';
+          return `
+          <div class="task-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <span style="font-weight:700; color:#fff;"><i class="fas ${escapeHtml(a.icon || 'fa-robot')}" style="color:var(--cyan); margin-right:6px;"></i>${escapeHtml(a.name)}</span>
+              <div><span class="badge-ready" style="font-size:10px;">${escapeHtml((a.category || 'custom').toUpperCase())}</span>${stepBadge}</div>
+            </div>
+            <p style="font-size:12px; color:var(--text-muted); margin-bottom:12px;">${escapeHtml(a.description || a.prompt)}</p>
+            <div style="display:flex; gap:8px;">
+              <button class="ide-action-btn primary btn-run-auto" data-prompt="${escapeHtml(a.prompt)}" data-id="${escapeHtml(a.id)}" data-has-steps="${Array.isArray(a.steps) && a.steps.length ? '1' : '0'}">
+                <i class="fas fa-play"></i> Run
+              </button>
+              ${!a.builtin ? `<button class="ide-action-btn btn-del-auto" data-id="${escapeHtml(a.id)}"><i class="fas fa-trash"></i></button>` : ''}
+            </div>
+          </div>`;
+        }).join('');
 
-      grid.querySelectorAll('.btn-run-auto').forEach(btn => {
-        btn.addEventListener('click', () => {
-          let p = btn.dataset.prompt || '';
-          if (p.includes('{topic}')) {
-            const topic = ($('canva-topic-input')?.value || '').trim() || prompt('Presentation topic:');
-            if (!topic) return;
-            p = p.replace('{topic}', topic);
-          }
-          switchView('chat');
-          sendChatMessage(p);
+        grid.querySelectorAll('.btn-run-auto').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            let p = btn.dataset.prompt || '';
+            let topic = ($('canva-topic-input')?.value || '').trim();
+            if (p.includes('{topic}')) {
+              topic = topic || prompt('Presentation topic:');
+              if (!topic) return;
+              p = p.replace('{topic}', topic);
+            }
+            if (btn.dataset.hasSteps === '1') {
+              const r = await fetch(`/api/automations/${encodeURIComponent(btn.dataset.id)}/run`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ topic })
+              });
+              const d = await r.json();
+              if (r.ok) {
+                showToast(d.message || 'Pipeline started in background!', 'success');
+                switchView('tasks');
+                return;
+              }
+            }
+            switchView('chat');
+            sendChatMessage(p);
+          });
         });
-      });
 
-      grid.querySelectorAll('.btn-del-auto').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          await fetch(`/api/automations/${encodeURIComponent(btn.dataset.id)}`, { method: 'DELETE' });
-          loadAutomations();
+        grid.querySelectorAll('.btn-del-auto').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            await fetch(`/api/automations/${encodeURIComponent(btn.dataset.id)}`, { method: 'DELETE' });
+            loadAutomations();
+          });
         });
-      });
+      }
     } catch (e) {
       console.warn('Automations load error:', e);
     }
@@ -1975,22 +2006,53 @@
   async function saveNewAutomation() {
     const name = ($('new-auto-name')?.value || '').trim();
     const promptText = ($('new-auto-prompt')?.value || '').trim();
-    if (!name || !promptText) {
-      showToast('Enter a routine name and action prompt.', 'warning');
+    const stepsRaw = ($('new-auto-steps')?.value || '').trim();
+    const steps = stepsRaw ? stepsRaw.split('\n').map(s => s.trim()).filter(Boolean) : undefined;
+    if (!name || (!promptText && (!steps || !steps.length))) {
+      showToast('Enter a routine name and action prompt or pipeline steps.', 'warning');
       return;
     }
     const res = await fetch('/api/automations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, prompt: promptText, category: 'custom' })
+      body: JSON.stringify({ name, prompt: promptText, steps, category: steps && steps.length > 1 ? 'pipeline' : 'custom' })
     });
     if (res.ok) {
       if ($('new-auto-name')) $('new-auto-name').value = '';
       if ($('new-auto-prompt')) $('new-auto-prompt').value = '';
+      if ($('new-auto-steps')) $('new-auto-steps').value = '';
       showToast('Automation routine saved!', 'success');
       loadAutomations();
     } else {
       showToast('Failed to save routine.', 'error');
+    }
+  }
+
+  async function previewCanvaOutline() {
+    const topic = ($('canva-topic-input')?.value || '').trim();
+    const box = $('canva-outline-preview');
+    if (!topic) {
+      showToast('Enter a presentation topic first.', 'warning');
+      return;
+    }
+    const num_slides = Number($('canva-slides-input')?.value || 8);
+    const style = ($('canva-style-input')?.value || '').trim();
+    if (box) {
+      box.style.display = 'block';
+      box.textContent = 'Planning slide outline locally...';
+    }
+    try {
+      const res = await fetch('/api/canva/outline', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic, num_slides, style })
+      });
+      const data = await res.json();
+      if (box && data.outline) {
+        box.textContent = data.outline.formatted || JSON.stringify(data.outline.slides, null, 2);
+      }
+    } catch (e) {
+      if (box) box.textContent = 'Could not preview outline: ' + e;
     }
   }
 
@@ -2000,11 +2062,100 @@
       showToast('Enter a presentation topic first.', 'warning');
       return;
     }
-    const slides = Number($('canva-slides-input')?.value || 8);
+    const num_slides = Number($('canva-slides-input')?.value || 8);
     const style = ($('canva-style-input')?.value || '').trim();
+    try {
+      const res = await fetch('/api/canva/presentation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic, num_slides, style })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showToast(data.message || 'Canva hybrid builder started!', 'success');
+        switchView('tasks');
+        return;
+      }
+    } catch (_) {}
     const styleNote = style ? ` with a ${style} style` : '';
     switchView('chat');
-    sendChatMessage(`Create a Canva presentation about ${topic} with ${slides} slides${styleNote}`);
+    sendChatMessage(`Create a Canva presentation about ${topic} with ${num_slides} slides${styleNote}`);
+  }
+
+  async function loadSchedules() {
+    const list = $('schedules-list');
+    if (!list) return;
+    try {
+      const res = await fetch('/api/schedules');
+      const data = await res.json();
+      const items = data.schedules || [];
+      if (!items.length) {
+        list.innerHTML = '<div style="font-size:11px; color:var(--text-muted);">No scheduled routines yet.</div>';
+        return;
+      }
+      list.innerHTML = items.map(s => {
+        const when = s.frequency === 'interval' ? `Every ${s.interval_minutes}m` : `${s.frequency} @ ${s.time_of_day}`;
+        return `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 8px; background:rgba(255,255,255,0.04); border-radius:6px; font-size:12px;">
+          <div>
+            <strong>${escapeHtml(s.automation_name)}</strong>
+            <span style="color:var(--text-muted); margin-left:6px;">${escapeHtml(when)} · ${escapeHtml(s.last_status || 'never')}</span>
+          </div>
+          <div style="display:flex; gap:4px;">
+            <button class="ide-action-btn btn-toggle-sched" data-id="${escapeHtml(s.id)}">${s.enabled ? 'Pause' : 'Resume'}</button>
+            <button class="ide-action-btn btn-del-sched" data-id="${escapeHtml(s.id)}"><i class="fas fa-trash"></i></button>
+          </div>
+        </div>`;
+      }).join('');
+      list.querySelectorAll('.btn-toggle-sched').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          await fetch(`/api/schedules/${encodeURIComponent(btn.dataset.id)}/toggle`, { method: 'POST' });
+          loadSchedules();
+        });
+      });
+      list.querySelectorAll('.btn-del-sched').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          await fetch(`/api/schedules/${encodeURIComponent(btn.dataset.id)}`, { method: 'DELETE' });
+          loadSchedules();
+        });
+      });
+    } catch (e) {
+      console.warn('Schedules load error:', e);
+    }
+  }
+
+  async function addScheduleItem() {
+    const automation_id = $('sched-automation-select')?.value;
+    if (!automation_id) return;
+    const frequency = $('sched-frequency')?.value || 'daily';
+    const time_of_day = $('sched-time')?.value || '08:30';
+    const interval_minutes = Number($('sched-interval')?.value || 60);
+    const topic = ($('sched-topic')?.value || '').trim();
+    const res = await fetch('/api/schedules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ automation_id, frequency, time_of_day, interval_minutes, topic })
+    });
+    if (res.ok) {
+      showToast('Schedule added!', 'success');
+      if ($('sched-topic')) $('sched-topic').value = '';
+      loadSchedules();
+    } else {
+      showToast('Could not create schedule.', 'error');
+    }
+  }
+
+  async function loadConnectorsStatus() {
+    const el = $('connectors-status-line');
+    if (!el) return;
+    try {
+      const res = await fetch('/api/connectors/status');
+      const data = await res.json();
+      const browserLabel = data.browser_executable ? `${data.browser_executable}${data.live_cdp_attached ? ' (CDP attached)' : ' (persistent profile)'}` : 'No Chromium browser found';
+      el.textContent = `Browser: ${browserLabel} | Local .ics calendars: ${data.local_ics_count || 0}`;
+    } catch (_) {
+      el.textContent = 'Connectors ready (Brave/Chrome session + local .ics).';
+    }
   }
 
   // --- MEMORY VAULT CLEAR LOGIC ---
@@ -2023,6 +2174,9 @@
   // --- SETTINGS VIEW LOGIC & JARVIS AUTHORITY AUDIT ---
   const SLASH_COMMANDS = [
     { cmd: '/canva ', desc: 'Build a Canva presentation in Brave/Chrome', autoSend: false },
+    { cmd: '/gmail', desc: 'Triage unread Gmail inbox messages', autoSend: true },
+    { cmd: '/calendar', desc: 'Check today\'s Google Calendar & .ics agenda', autoSend: true },
+    { cmd: '/gdoc ', desc: 'Create a Google Doc from your notes', autoSend: false },
     { cmd: '/automate ', desc: 'Run any multi-step web/desktop automation', autoSend: false },
     { cmd: '/focus', desc: 'Launch Focus Mode workspace shortcuts', autoSend: true },
     { cmd: '/brief', desc: 'Active tasks & system briefing', autoSend: true },
@@ -2437,11 +2591,28 @@
     $('btn-purge-models').addEventListener('click', purgeLoadedModels);
     $('btn-reset-permissions').addEventListener('click', resetPermissionScopes);
 
-    // Automations & Canva Workflow hooks
+    // Automations, Canva, Scheduler & Connector hooks
+    if ($('btn-preview-canva-outline')) $('btn-preview-canva-outline').addEventListener('click', previewCanvaOutline);
     if ($('btn-run-canva-auto')) $('btn-run-canva-auto').addEventListener('click', runCanvaBuilder);
     if ($('btn-save-automation')) $('btn-save-automation').addEventListener('click', saveNewAutomation);
-    if ($('btn-refresh-automations')) $('btn-refresh-automations').addEventListener('click', loadAutomations);
+    if ($('btn-refresh-automations')) $('btn-refresh-automations').addEventListener('click', () => {
+      loadAutomations();
+      loadSchedules();
+      loadConnectorsStatus();
+    });
+    if ($('btn-add-schedule')) $('btn-add-schedule').addEventListener('click', addScheduleItem);
+    if ($('btn-quick-gmail')) $('btn-quick-gmail').addEventListener('click', () => { switchView('chat'); sendChatMessage('check my gmail inbox'); });
+    if ($('btn-quick-calendar')) $('btn-quick-calendar').addEventListener('click', () => { switchView('chat'); sendChatMessage('check my google calendar for today'); });
+    if ($('btn-quick-gdoc')) $('btn-quick-gdoc').addEventListener('click', () => {
+      const title = prompt('Google Doc Title:');
+      if (!title) return;
+      const body = prompt('Notes / Content for the doc:') || title;
+      switchView('chat');
+      sendChatMessage(`Create a Google Doc titled "${title}" with content: ${body}`);
+    });
     loadAutomations();
+    loadSchedules();
+    loadConnectorsStatus();
 
     // Start background pollers
     loadModels();

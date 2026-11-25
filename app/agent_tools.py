@@ -1808,15 +1808,88 @@ def tool_create_canva_presentation(topic: str, num_slides: int = 8, style: str =
         res = run_canva_presentation_task(topic=clean_topic, num_slides=int(num_slides or 8), style=style or "", visible=bool(visible))
         if res.get("status") in ("success", "partial"):
             urls_str = ", ".join(res.get("urls", []))
+            outline_str = (res.get("outline") or {}).get("formatted", "")
             return (
                 f"[CANVA AUTOMATION COMPLETE]\n"
                 f"Topic: {clean_topic}\n"
                 f"Result: {res.get('result')}\n"
                 f"URLs: {urls_str}"
+                + (f"\nSlide Outline:\n{outline_str}" if outline_str else "")
             )
         return f"[CANVA AUTOMATION ISSUE] {res.get('message', 'Unknown error')}"
     except Exception as e:
         return f"[CANVA EXCEPTION] Failed to automate Canva: {e}"
+
+
+def tool_check_gmail_inbox(query: str = "is:unread", max_items: int = 10, visible: bool = True) -> str:
+    """Summarize Gmail inbox or search emails inside Master's persistent Brave/Chrome session."""
+    if not request_permission(
+        "GMAIL INBOX OPERATOR",
+        f"Open Brave/Chrome Gmail session and summarize emails matching '{query or 'inbox'}'"
+    ):
+        return "[DENIED] Master cancelled Gmail inbox check."
+    from personal_connectors import check_gmail_inbox
+    return check_gmail_inbox(query=query, max_items=int(max_items or 10), visible=bool(visible))
+
+
+def tool_check_google_calendar(timeframe: str = "today", visible: bool = True, offline_only: bool = False) -> str:
+    """Check upcoming events from local .ics files and Master's logged-in Google Calendar."""
+    if not offline_only and not request_permission(
+        "CALENDAR AGENDA OPERATOR",
+        f"Check local .ics calendars and logged-in Google Calendar for '{timeframe}'"
+    ):
+        offline_only = True
+    from personal_connectors import check_google_calendar
+    return check_google_calendar(timeframe=timeframe, visible=bool(visible), offline_only=bool(offline_only))
+
+
+def tool_create_google_doc(title: str, content: str, visible: bool = True) -> str:
+    """Save notes locally and draft them into a new Google Doc via persistent Brave/Chrome session."""
+    if not request_permission(
+        "GOOGLE DOCS OPERATOR",
+        f"Create Google Doc titled '{title}' in Brave/Chrome"
+    ):
+        return "[DENIED] Master cancelled Google Doc creation."
+    from personal_connectors import create_google_doc_from_notes
+    return create_google_doc_from_notes(title=title, content=content, visible=bool(visible))
+
+
+def tool_run_automation_pipeline(automation_id: str, topic: str = "") -> str:
+    """Execute a saved single-prompt or multi-step chained automation pipeline by ID."""
+    from automation_workflows import get_automation_by_id
+    from workflow_scheduler import run_automation_pipeline
+    wf = get_automation_by_id(automation_id)
+    if not wf:
+        return f"[ERROR] Automation workflow '{automation_id}' not found."
+    if not request_permission(
+        "AUTOMATION PIPELINE",
+        f"Execute automation pipeline '{wf.get('name', automation_id)}'"
+    ):
+        return f"[DENIED] Master cancelled automation '{automation_id}'."
+    res = run_automation_pipeline(wf, topic=topic)
+    return f"### [PIPELINE COMPLETE] {res['workflow_name']} ({res['steps_completed']} steps)\n\n{res.get('final_output', '')}"
+
+
+def tool_schedule_automation(
+    automation_id: str,
+    frequency: str = "daily",
+    time_of_day: str = "08:30",
+    interval_minutes: int = 60,
+    topic: str = "",
+) -> str:
+    """Schedule a saved automation workflow to run automatically (daily, weekdays, or interval)."""
+    from workflow_scheduler import add_schedule
+    entry = add_schedule(
+        automation_id=automation_id,
+        frequency=frequency,
+        time_of_day=time_of_day,
+        interval_minutes=int(interval_minutes or 60),
+        topic=topic,
+    )
+    return (
+        f"[SCHEDULED] '{entry['automation_name']}' (`{entry['id']}`) -> "
+        f"{entry['frequency']} ({entry['time_of_day'] if entry['frequency'] != 'interval' else str(entry['interval_minutes']) + 'm'})"
+    )
 
 
 def tool_inspect_screen_context() -> str:
@@ -3508,14 +3581,6 @@ TOOLS = {
         "timeout_seconds": 5,
         "allowed_arguments": {"expression": (str,)},
     },
-    "apply_patch": {
-        "fn": tool_apply_patch,
-        "description": "Apply a unified diff patch to a file atomically with automatic .bak backup. Args: patch_text, file_path (optional)",
-        "risk_level": ToolRiskLevel.REVERSIBLE_WRITE,
-        "requires_permission": True,
-        "timeout_seconds": 15,
-        "allowed_arguments": {"patch_text": (str,), "file_path": (str, type(None))},
-    },
     "read_pdf": {
         "fn": tool_read_pdf,
         "description": "Extract text and structured content from PDF documents with optional page range. Args: file_path, pages (e.g. '1-5', '3,7'), max_chars",
@@ -3539,22 +3604,6 @@ TOOLS = {
         "requires_permission": True,
         "timeout_seconds": 25,
         "allowed_arguments": {"url": (str,), "method": (str, type(None)), "headers": (dict, type(None)), "json_body": (dict, type(None)), "params": (dict, type(None)), "timeout": (int, type(None))},
-    },
-    "sql_query": {
-        "fn": tool_sql_query,
-        "description": "Execute SQL queries against a SQLite database (.db, .sqlite) and format results as a table. Args: database_path, query, read_only",
-        "risk_level": ToolRiskLevel.READ_ONLY,
-        "requires_permission": True,
-        "timeout_seconds": 15,
-        "allowed_arguments": {"database_path": (str,), "query": (str,), "read_only": (bool, type(None))},
-    },
-    "git_operation": {
-        "fn": tool_git_operation,
-        "description": "Execute structured Git version control operations (status, diff, log, branch, show, add, commit). Args: subcommand, args, cwd",
-        "risk_level": ToolRiskLevel.REVERSIBLE_WRITE,
-        "requires_permission": True,
-        "timeout_seconds": 20,
-        "allowed_arguments": {"subcommand": (str,), "args": (str, type(None)), "cwd": (str, type(None))},
     },
     "remember_fact": {
         "fn": tool_remember_fact,
@@ -3763,27 +3812,11 @@ TOOLS = {
     },
     "launch_routine": {
         "fn": tool_launch_routine,
-        "description": "Activate specialized workstation routines (coding, focus, entertainment). Args: mode",
+        "description": "Activate specialized workstation routines (focus, productivity, entertainment). Args: mode",
         "risk_level": ToolRiskLevel.SYSTEM_CONTROL,
         "requires_permission": False,
         "timeout_seconds": 15,
         "allowed_arguments": {"mode": (str,)},
-    },
-    "ecc_consult": {
-        "fn": tool_ecc_consult,
-        "description": "Consult the ECC engineering knowledgebase (286 skills, 122 rules, 68 agents) for best practices, architectural patterns, and checklists. Args: query, domain",
-        "risk_level": ToolRiskLevel.READ_ONLY,
-        "requires_permission": False,
-        "timeout_seconds": 15,
-        "allowed_arguments": {"query": (str,), "domain": (str, type(None))},
-    },
-    "ecc_agent_run": {
-        "fn": tool_ecc_agent_run,
-        "description": "Execute specialized ECC agent personas (code-reviewer, security-reviewer, performance-optimizer, architect, tdd-guide). Args: agent_name, target",
-        "risk_level": ToolRiskLevel.READ_ONLY,
-        "requires_permission": False,
-        "timeout_seconds": 30,
-        "allowed_arguments": {"agent_name": (str,), "target": (str, type(None))},
     },
     "read_file": {
         "fn": tool_read_file,
@@ -3832,14 +3865,6 @@ TOOLS = {
         "requires_permission": True,
         "timeout_seconds": 10,
         "allowed_arguments": {"path": (str,)},
-    },
-    "run_python": {
-        "fn": tool_run_python,
-        "description": "Run a Python script. Args: script_path",
-        "risk_level": ToolRiskLevel.SYSTEM_CONTROL,
-        "requires_permission": True,
-        "timeout_seconds": config.limits.command_timeout_seconds,
-        "allowed_arguments": {"script_path": (str,)},
     },
     "run_command": {
         "fn": tool_run_command,
@@ -3891,7 +3916,7 @@ TOOLS = {
     },
     "analyze_clipboard": {
         "fn": tool_analyze_clipboard,
-        "description": "Inspect and diagnose whatever is copied to Windows clipboard (code bugs, error trace, JSON, text). Args: instruction (optional)",
+        "description": "Inspect and summarize whatever is copied to Windows clipboard (notes, emails, JSON, URLs, text). Args: instruction (optional)",
         "risk_level": ToolRiskLevel.READ_ONLY,
         "requires_permission": False,
         "timeout_seconds": 15,
@@ -3907,11 +3932,51 @@ TOOLS = {
     },
     "create_canva_presentation": {
         "fn": tool_create_canva_presentation,
-        "description": "Autonomous Canva Operator: Opens Brave/Chrome browser and builds a Canva presentation on a topic. Args: topic, num_slides (optional int), style (optional str), visible (optional bool)",
+        "description": "Autonomous Canva Operator: Plans slide outline, opens Brave/Chrome browser, and builds a Canva presentation on a topic. Args: topic, num_slides (optional int), style (optional str), visible (optional bool)",
         "risk_level": ToolRiskLevel.COMPUTER_AUTOMATION,
         "requires_permission": True,
         "timeout_seconds": 180,
         "allowed_arguments": {"topic": (str,), "num_slides": (int, type(None)), "style": (str, type(None)), "visible": (bool, type(None))},
+    },
+    "check_gmail_inbox": {
+        "fn": tool_check_gmail_inbox,
+        "description": "Read and summarize Gmail inbox or search emails in Master's persistent Brave/Chrome session. Args: query (optional), max_items (optional int), visible (optional bool)",
+        "risk_level": ToolRiskLevel.COMPUTER_AUTOMATION,
+        "requires_permission": True,
+        "timeout_seconds": 120,
+        "allowed_arguments": {"query": (str, type(None)), "max_items": (int, type(None)), "visible": (bool, type(None))},
+    },
+    "check_google_calendar": {
+        "fn": tool_check_google_calendar,
+        "description": "Check today/week agenda from local .ics calendars and logged-in Google Calendar. Args: timeframe (optional: 'today' or 'week'), visible (optional bool), offline_only (optional bool)",
+        "risk_level": ToolRiskLevel.READ_ONLY,
+        "requires_permission": False,
+        "timeout_seconds": 120,
+        "allowed_arguments": {"timeframe": (str, type(None)), "visible": (bool, type(None)), "offline_only": (bool, type(None))},
+    },
+    "create_google_doc": {
+        "fn": tool_create_google_doc,
+        "description": "Save notes locally and create a Google Doc in Master's persistent Brave/Chrome session. Args: title, content, visible (optional bool)",
+        "risk_level": ToolRiskLevel.COMPUTER_AUTOMATION,
+        "requires_permission": True,
+        "timeout_seconds": 120,
+        "allowed_arguments": {"title": (str,), "content": (str,), "visible": (bool, type(None))},
+    },
+    "run_automation_pipeline": {
+        "fn": tool_run_automation_pipeline,
+        "description": "Execute a saved multi-step automation pipeline by ID. Args: automation_id, topic (optional)",
+        "risk_level": ToolRiskLevel.COMPUTER_AUTOMATION,
+        "requires_permission": True,
+        "timeout_seconds": 180,
+        "allowed_arguments": {"automation_id": (str,), "topic": (str, type(None))},
+    },
+    "schedule_automation": {
+        "fn": tool_schedule_automation,
+        "description": "Schedule a saved automation routine (daily, weekdays, or interval minutes). Args: automation_id, frequency, time_of_day (HH:MM), interval_minutes, topic",
+        "risk_level": ToolRiskLevel.REVERSIBLE_WRITE,
+        "requires_permission": False,
+        "timeout_seconds": 10,
+        "allowed_arguments": {"automation_id": (str,), "frequency": (str, type(None)), "time_of_day": (str, type(None)), "interval_minutes": (int, type(None)), "topic": (str, type(None))},
     },
     "generate_image": {
         "fn": tool_generate_image,
@@ -3939,13 +4004,14 @@ To invoke tools, output a JSON block in this exact format:
 ```tool
 {"tool": "<tool_name>", "args": {<arguments>}}
 ```
-Core Automation Tools:
-- create_canva_presentation: Build a presentation directly inside Canva using Master's Brave/Chrome session. Args: {"topic": "...", "num_slides": 8, "style": "...", "visible": true}
-- browse_web: Autonomous web operator (browser-use + Brave/Chrome profile) to navigate sites, fill forms, or operate web apps. Args: {"task": "...", "visible": true}
-- execute_computer_task: For desktop/web app workflows (Canva, Google Docs, Notion, Sheets, Word, Spotify, YouTube). Args: {"target": "...", "task_description": "..."}
-- computer_mouse / computer_keyboard / computer_see: For direct OS input or screen inspection.
-- draw_in_paint: For drawing in MS Paint. Args: {"subject": "..."}
-- open_application / play_youtube / take_screenshot / run_command / read_file / create_file / edit_file.
+Core Automation & Connector Tools:
+- create_canva_presentation: Plan slide outline & build a presentation inside Canva using Master's Brave/Chrome session. Args: {"topic": "...", "num_slides": 8, "style": "...", "visible": true}
+- check_gmail_inbox: Read/summarize Gmail inbox or matching emails in Brave/Chrome. Args: {"query": "is:unread", "max_items": 10}
+- check_google_calendar: Check today's or this week's agenda across local .ics files and Google Calendar. Args: {"timeframe": "today"}
+- create_google_doc: Draft notes into a new Google Doc + local backup. Args: {"title": "...", "content": "..."}
+- run_automation_pipeline / schedule_automation: Execute or schedule multi-step routines.
+- browse_web: Autonomous web operator (browser-use + Brave/Chrome profile) for general websites. Args: {"task": "...", "visible": true}
+- execute_computer_task / computer_mouse / computer_keyboard / analyze_screen / open_application / launch_routine.
 Always output the ```tool block so automations execute immediately. Keep responses concise and loyal.
 """
 
@@ -4566,24 +4632,14 @@ def _handle_direct_command_inner(user_text: str) -> tuple[bool, str]:
             res = tool_open_application(target)
             return True, res
 
-    # 8. ECC Engineering Harness Direct Commands
-    m_ecc_review = re.match(r"^(?:please\s+)?(?:can\s+you\s+)?(?:ecc\s+review|code\s+review|review\s+code\s+in|review\s+file)\s+([^\r\n]+)$", clean, re.I)
-    if m_ecc_review:
-        target = m_ecc_review.group(1).strip()
-        res = tool_ecc_agent_run("code-reviewer", target)
-        return True, res
+    # 8. Personal Connector Direct Commands (Gmail, Calendar)
+    if re.match(r"^(?:please\s+)?(?:can\s+you\s+)?(?:check|read|summarize|triage)\s+(?:my\s+)?(?:gmail|unread\s+emails?|inbox|emails?)\b", clean, re.I):
+        q = "is:unread" if "unread" in clean else "inbox"
+        return True, tool_check_gmail_inbox(query=q, max_items=10, visible=True)
 
-    m_ecc_sec = re.match(r"^(?:please\s+)?(?:can\s+you\s+)?(?:ecc\s+security|security\s+audit|security\s+review)\s*(.*)$", clean, re.I)
-    if m_ecc_sec:
-        target = m_ecc_sec.group(1).strip()
-        res = tool_ecc_agent_run("security-reviewer", target)
-        return True, res
-
-    m_ecc_consult = re.match(r"^(?:please\s+)?(?:can\s+you\s+)?(?:ecc|consult\s+ecc)\s+([^\r\n]+)$", clean, re.I)
-    if m_ecc_consult:
-        query = m_ecc_consult.group(1).strip()
-        res = tool_ecc_consult(query)
-        return True, res
+    if re.match(r"^(?:please\s+)?(?:can\s+you\s+)?(?:check|show|what'?s\s+on)\s+(?:my\s+)?(?:google\s+)?(?:calendar|schedule|agenda)\b", clean, re.I):
+        tf = "week" if "week" in clean else "today"
+        return True, tool_check_google_calendar(timeframe=tf, visible=True)
 
     # 9. Known standalone app names: e.g. "brave", "discord", "notepad", "paint", "calculator", "vscode", "roblox", "opera"
     _standalone_apps = {
@@ -4633,10 +4689,6 @@ def _handle_direct_command_inner(user_text: str) -> tuple[bool, str]:
 
     if clean in ["jarvis", "jarvis observe", "observe desktop", "inspect screen", "observe screen", "what am i doing", "what am i doing right now"]:
         res = tool_jarvis_observe()
-        return True, res
-
-    if clean in ["coding routine", "code routine", "coding mode", "developer mode"]:
-        res = tool_launch_routine("coding")
         return True, res
 
     if clean in ["focus routine", "focus mode", "start focus mode", "enter focus mode", "focus", "deep work", "do not disturb"]:

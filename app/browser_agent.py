@@ -69,7 +69,41 @@ def _detect_live_cdp_url() -> Optional[str]:
     return None
 
 
-def _get_browser_llm():
+def _get_vision_llm():
+    """Return local vision ChatOllama (`qwen3-vl:4b`) for visual UI fallback when cloud vision is absent."""
+    try:
+        from browser_use import ChatOllama
+        return ChatOllama(model=config.ollama.vision_model, host=config.ollama.api_url)
+    except Exception as e:
+        log.warning(f"Could not initialize local vision LLM: {e}")
+        return None
+
+
+def describe_screenshot_with_vision(png_bytes: bytes, question: str = "Identify the primary UI buttons and state on screen.") -> str:
+    """Use local Ollama vision model (`qwen3-vl:4b`) to inspect a browser screenshot."""
+    import base64
+    import requests
+
+    try:
+        b64 = base64.b64encode(png_bytes).decode("utf-8")
+        r = requests.post(
+            f"{config.ollama.api_url}/api/generate",
+            json={
+                "model": config.ollama.vision_model,
+                "prompt": question,
+                "images": [b64],
+                "stream": False,
+            },
+            timeout=45,
+        )
+        if r.status_code == 200:
+            return r.json().get("response", "").strip()
+    except Exception as e:
+        log.debug(f"[BrowserAgent] Vision inspection error: {e}")
+    return ""
+
+
+def _get_browser_llm(prefer_vision: bool = False):
     """Instantiate the best available LLM using Ciel's BrainConfigManager or env keys."""
     from browser_use import ChatGoogle, ChatOllama, ChatOpenAI
 
@@ -80,7 +114,7 @@ def _get_browser_llm():
             return ChatOpenAI(model=cfg_model, api_key=cfg_key, base_url=cfg_base)
         if cfg_prov == "gemini" and cfg_key:
             return ChatGoogle(model=cfg_model, api_key=cfg_key)
-        if cfg_prov == "groq" and cfg_key:
+        if cfg_prov == "groq" and cfg_key and not prefer_vision:
             return ChatOpenAI(model=cfg_model, api_key=cfg_key, base_url=cfg_base or "https://api.groq.com/openai/v1")
     except Exception as e:
         log.debug(f"[BrowserAgent] BrainConfig lookup skipped: {e}")
@@ -98,6 +132,11 @@ def _get_browser_llm():
             return ChatGoogle(model=os.environ.get("GEMINI_MODEL", "gemini-2.0-flash"), api_key=gemini_key)
         except Exception as e:
             log.warning(f"Could not initialize ChatGoogle: {e}")
+
+    if prefer_vision:
+        vis = _get_vision_llm()
+        if vis is not None:
+            return vis
 
     try:
         ollama_url = config.ollama.api_url
@@ -207,16 +246,139 @@ def run_browser_task(
         return {"status": "error", "message": str(e)}
 
 
-def build_canva_presentation_prompt(topic: str, num_slides: int = 8, style: str = "") -> str:
+def generate_canva_outline(topic: str, num_slides: int = 8, style: str = "") -> Dict[str, Any]:
+    """
+    Phase 1 of Hybrid Canva Runner: generate a crisp structured slide outline locally
+    before opening the browser so Canva creation is faster and higher quality.
+    """
+    import json as _json
+    import re as _re
+    import requests
+
+    clean_topic = (topic or "Project Overview").strip()
+    slides_n = max(3, min(20, int(num_slides or 8)))
+    style_note = f" Style: {style.strip()}." if style and style.strip() else ""
+
+    prompt = (
+        f"Create a concise {slides_n}-slide presentation outline about '{clean_topic}'.{style_note}\n"
+        'Return ONLY valid JSON array of objects: [{"slide": 1, "title": "...", "bullets": ["...", "..."]}]. '
+        "Keep each bullet under 12 words."
+    )
+
+    slides_data = None
+    try:
+        resp = requests.post(
+            f"{config.ollama.api_url}/api/generate",
+            json={
+                "model": config.ollama.default_model,
+                "prompt": prompt,
+                "stream": False,
+                "options": {"temperature": 0.3, "num_predict": 900},
+            },
+            timeout=25,
+        )
+        if resp.status_code == 200:
+            raw_text = resp.json().get("response", "").strip()
+            m = _re.search(r"(\[[\s\S]*\])", raw_text)
+            if m:
+                parsed = _json.loads(m.group(1))
+                if isinstance(parsed, list) and parsed:
+                    slides_data = parsed[:slides_n]
+    except Exception as e:
+        log.debug(f"[BrowserAgent] Local outline generation skipped to template fallback: {e}")
+
+    if not slides_data:
+        default_titles = [
+            clean_topic,
+            "Why It Matters Now",
+            "Key Concepts & Core Ideas",
+            "Current Landscape & Challenges",
+            "Practical Solutions & Workflows",
+            "Real-World Applications",
+            "Step-by-Step Roadmap",
+            "Key Takeaways & Next Steps",
+        ]
+        slides_data = []
+        for idx in range(slides_n):
+            title = default_titles[idx] if idx < len(default_titles) else f"{clean_topic} — Part {idx + 1}"
+            slides_data.append({
+                "slide": idx + 1,
+                "title": title,
+                "bullets": [
+                    f"Core point on {title.lower()}",
+                    f"Actionable insight for {clean_topic}",
+                ],
+            })
+
+    formatted = "\n".join(
+        f"Slide {s.get('slide', i + 1)}: {s.get('title', clean_topic)} — "
+        + "; ".join(str(b) for b in (s.get("bullets") or [])[:3])
+        for i, s in enumerate(slides_data)
+    )
+    return {
+        "topic": clean_topic,
+        "num_slides": slides_n,
+        "style": style.strip() if style else "",
+        "slides": slides_data,
+        "formatted": formatted,
+    }
+
+
+def _playwright_canva_preflight(visible: bool = True) -> Dict[str, Any]:
+    """
+    Deterministic Playwright pre-flight for Canva: attaches to Brave/Chrome session,
+    opens Canva Presentations, and immediately detects if sign-in is required.
+    """
+    if _detect_live_cdp_url():
+        return {"ok": True, "login_required": False, "url": "https://www.canva.com/create/presentations/", "mode": "cdp"}
+
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception:
+        return {"ok": True, "login_required": False, "url": "https://www.canva.com/create/presentations/", "mode": "skip"}
+
+    exe = find_browser_executable()
+    PERSISTENT_BROWSER_DIR.mkdir(parents=True, exist_ok=True)
+    launch_kwargs: Dict[str, Any] = {
+        "user_data_dir": str(PERSISTENT_BROWSER_DIR),
+        "headless": not visible,
+    }
+    if exe:
+        launch_kwargs["executable_path"] = exe
+
+    try:
+        with sync_playwright() as p:
+            ctx = p.chromium.launch_persistent_context(**launch_kwargs)
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            page.goto("https://www.canva.com/create/presentations/", wait_until="domcontentloaded", timeout=25000)
+            current_url = page.url or ""
+            body_text = (page.inner_text("body") or "")[:1200].lower()
+            ctx.close()
+            if "/login" in current_url.lower() or "log in or sign up" in body_text or "continue with google" in body_text:
+                return {"ok": False, "login_required": True, "url": current_url, "mode": "persistent"}
+            return {"ok": True, "login_required": False, "url": current_url, "mode": "persistent"}
+    except Exception as e:
+        log.debug(f"[BrowserAgent] Playwright preflight note: {e}")
+        return {"ok": True, "login_required": False, "url": "https://www.canva.com/create/presentations/", "mode": "fallback"}
+
+
+def build_canva_presentation_prompt(
+    topic: str,
+    num_slides: int = 8,
+    style: str = "",
+    outline_text: str = "",
+) -> str:
     clean_topic = (topic or "Project Overview").strip()
     slides_n = max(3, min(20, int(num_slides or 8)))
     style_clause = f" using a '{style.strip()}' visual style/theme" if style and style.strip() else ""
+    outline_clause = f"\nUse this pre-planned outline across slides:\n{outline_text}\n" if outline_text else ""
     return (
         f"Open https://www.canva.com/create/presentations/ and create a {slides_n}-slide presentation about '{clean_topic}'{style_clause}. "
         "Steps:\n"
         "1. If Canva asks you to log in or solve a verification gate, STOP immediately and report: 'Canva sign-in required in the persistent Ciel browser window — please sign in once and re-run.'\n"
         "2. Click 'Create blank Presentation' or use Canva's Presentation template / Magic Design search bar to generate a presentation draft on the topic.\n"
         f"3. Ensure there are clear slide titles and bullet content covering '{clean_topic}' across {slides_n} slides (or use Magic Design / Apply all pages on a relevant presentation template and update slide 1 title to '{clean_topic}').\n"
+        f"{outline_clause}"
         "4. Return the final Canva editor URL and a short summary of the created slides."
     )
 
@@ -227,7 +389,39 @@ def run_canva_presentation_task(
     style: str = "",
     visible: bool = True,
     max_steps: int = 25,
+    skip_preflight: bool = False,
 ) -> Dict[str, Any]:
-    """Run autonomous Canva presentation creation inside Ciel's persistent Brave/Chrome session."""
-    task_prompt = build_canva_presentation_prompt(topic=topic, num_slides=num_slides, style=style)
-    return run_browser_task(task=task_prompt, visible=visible, max_steps=max_steps, use_persistent_profile=True)
+    """Run hybrid 2-phase Canva presentation creation inside Ciel's persistent Brave/Chrome session."""
+    outline = generate_canva_outline(topic=topic, num_slides=num_slides, style=style)
+    try:
+        import pyperclip
+        pyperclip.copy(outline["formatted"])
+    except Exception:
+        pass
+
+    if not skip_preflight:
+        pre = _playwright_canva_preflight(visible=visible)
+        if pre.get("login_required"):
+            return {
+                "status": "partial",
+                "login_required": True,
+                "topic": outline["topic"],
+                "outline": outline,
+                "result": (
+                    "Canva sign-in required in Ciel's persistent Brave/Chrome profile "
+                    f"(`{PERSISTENT_BROWSER_DIR}`). Slide outline is ready on your clipboard — "
+                    "sign in to Canva once and re-run."
+                ),
+                "urls": [pre.get("url", "https://www.canva.com/login")],
+                "steps_count": 1,
+            }
+
+    task_prompt = build_canva_presentation_prompt(
+        topic=topic,
+        num_slides=num_slides,
+        style=style,
+        outline_text=outline["formatted"],
+    )
+    res = run_browser_task(task=task_prompt, visible=visible, max_steps=max_steps, use_persistent_profile=True)
+    res["outline"] = outline
+    return res

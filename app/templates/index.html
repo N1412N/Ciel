@@ -525,7 +525,7 @@
 
           <div class="settings-grid" style="margin-bottom: 18px;">
             <div class="settings-card">
-              <div class="card-title"><i class="fas fa-desktop" style="color: #a855f7;"></i> Canva Presentation Automation</div>
+              <div class="card-title"><i class="fas fa-desktop" style="color: #a855f7;"></i> Canva Presentation Automation (2-Phase)</div>
               <div style="display:flex; flex-direction:column; gap:10px; margin-top:8px;">
                 <label style="font-size:12px; color:var(--text-muted);">Presentation Topic
                   <input type="text" id="canva-topic-input" class="ide-input" placeholder="e.g. AI Productivity in 2026" style="width:100%; margin-top:4px;" />
@@ -538,24 +538,66 @@
                     <input type="text" id="canva-style-input" class="ide-input" placeholder="e.g. Modern dark minimal" style="width:100%; margin-top:4px;" />
                   </label>
                 </div>
-                <button class="ide-action-btn primary" id="btn-run-canva-auto">
-                  <i class="fas fa-play"></i> Build in Canva (Brave/Chrome)
-                </button>
+                <div style="display:flex; gap:8px;">
+                  <button class="ide-action-btn" id="btn-preview-canva-outline" style="flex:1;">
+                    <i class="fas fa-list-ol"></i> Preview Outline
+                  </button>
+                  <button class="ide-action-btn primary" id="btn-run-canva-auto" style="flex:2;">
+                    <i class="fas fa-play"></i> Build in Canva (Brave/Chrome)
+                  </button>
+                </div>
+                <pre id="canva-outline-preview" style="display:none; font-size:11px; color:var(--text-primary); background:rgba(0,0,0,0.3); padding:8px; border-radius:8px; max-height:130px; overflow:auto; white-space:pre-wrap;"></pre>
               </div>
             </div>
 
             <div class="settings-card">
-              <div class="card-title"><i class="fas fa-plus-circle" style="color: var(--cyan);"></i> Save New Automation Routine</div>
+              <div class="card-title"><i class="fas fa-plus-circle" style="color: var(--cyan);"></i> Save Chained Automation Pipeline</div>
               <div style="display:flex; flex-direction:column; gap:10px; margin-top:8px;">
                 <label style="font-size:12px; color:var(--text-muted);">Routine Name
                   <input type="text" id="new-auto-name" class="ide-input" placeholder="e.g. Morning Workspace Setup" style="width:100%; margin-top:4px;" />
                 </label>
-                <label style="font-size:12px; color:var(--text-muted);">Action Prompt / Steps
-                  <textarea id="new-auto-prompt" class="ide-input" rows="2" placeholder="e.g. Enable focus mode and open Gmail in Brave" style="width:100%; margin-top:4px; resize:vertical;"></textarea>
+                <label style="font-size:12px; color:var(--text-muted);">Action Prompt (or Step 1..N lines below)
+                  <textarea id="new-auto-prompt" class="ide-input" rows="2" placeholder="e.g. Enable focus mode and summarize my unread Gmail" style="width:100%; margin-top:4px; resize:vertical;"></textarea>
+                </label>
+                <label style="font-size:12px; color:var(--text-muted);">Chained Steps (optional, one per line)
+                  <textarea id="new-auto-steps" class="ide-input" rows="2" placeholder="Step 1: check my calendar&#10;Step 2: enable focus mode" style="width:100%; margin-top:4px; resize:vertical;"></textarea>
                 </label>
                 <button class="ide-action-btn" id="btn-save-automation">
                   <i class="fas fa-save"></i> Save Routine
                 </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-grid" style="margin-bottom: 18px;">
+            <div class="settings-card">
+              <div class="card-title"><i class="fas fa-plug" style="color: #34d399;"></i> Personal Web &amp; Local Connectors</div>
+              <p style="font-size:12px; color:var(--text-muted); margin:6px 0 10px;" id="connectors-status-line">Checking Brave/Chrome session and local .ics calendars...</p>
+              <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                <button class="ide-action-btn" id="btn-quick-gmail"><i class="fas fa-envelope"></i> Triage Unread Gmail</button>
+                <button class="ide-action-btn" id="btn-quick-calendar"><i class="fas fa-calendar-day"></i> Today's Agenda</button>
+                <button class="ide-action-btn" id="btn-quick-gdoc"><i class="fas fa-file-alt"></i> New Google Doc</button>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <div class="card-title"><i class="fas fa-clock" style="color: #fbbf24;"></i> Scheduled Automations</div>
+              <div style="display:flex; flex-direction:column; gap:8px; margin-top:8px;">
+                <div style="display:flex; gap:8px;">
+                  <select id="sched-automation-select" class="ide-input" style="flex:2;"></select>
+                  <select id="sched-frequency" class="ide-input" style="flex:1;">
+                    <option value="daily">Daily</option>
+                    <option value="weekdays">Weekdays</option>
+                    <option value="interval">Every N min</option>
+                  </select>
+                </div>
+                <div style="display:flex; gap:8px;">
+                  <input type="time" id="sched-time" class="ide-input" value="08:30" style="flex:1;" />
+                  <input type="number" id="sched-interval" class="ide-input" value="60" min="5" max="1440" placeholder="Minutes" style="flex:1;" />
+                  <input type="text" id="sched-topic" class="ide-input" placeholder="Topic (optional)" style="flex:2;" />
+                  <button class="ide-action-btn primary" id="btn-add-schedule"><i class="fas fa-plus"></i> Schedule</button>
+                </div>
+                <div id="schedules-list" style="display:flex; flex-direction:column; gap:6px; max-height:140px; overflow:auto;"></div>
               </div>
             </div>
           </div>
