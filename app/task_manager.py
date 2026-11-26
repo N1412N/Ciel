@@ -50,6 +50,7 @@ class Task:
             "status": self.status,
             "progress": self.progress,
             "progress_message": self.progress_message,
+            "message": self.progress_message,
             "created_at": datetime.fromtimestamp(self.created_at).isoformat() if self.created_at else None,
             "started_at": datetime.fromtimestamp(self.started_at).isoformat() if self.started_at else None,
             "completed_at": datetime.fromtimestamp(self.completed_at).isoformat() if self.completed_at else None,

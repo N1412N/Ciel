@@ -33,7 +33,7 @@ def start_flask():
     """Start the Flask server in a background thread."""
     from app import app, register_window_mode_callback
     register_window_mode_callback(set_desktop_window_mode)
-    app.run(host="0.0.0.0", port=FLASK_PORT, debug=False, use_reloader=False)
+    app.run(host="127.0.0.1", port=FLASK_PORT, debug=False, use_reloader=False)
 
 def wait_for_flask(timeout=60):
     """Wait until Flask is ready to serve requests."""
@@ -168,7 +168,10 @@ def set_startup_enabled(enable: bool):
                 if os.path.exists(ciel_exe):
                     cmd = f'"{ciel_exe}" --tray'
                 else:
-                    cmd = f'pythonw.exe "{os.path.join(APP_DIR, "launch_desktop.py")}" --tray'
+                    py_dir = os.path.dirname(os.path.abspath(sys.executable))
+                    pythonw_cand = os.path.join(py_dir, "pythonw.exe")
+                    py_runner = pythonw_cand if os.path.exists(pythonw_cand) else sys.executable
+                    cmd = f'"{py_runner}" "{os.path.join(APP_DIR, "launch_desktop.py")}" --tray'
                 winreg.SetValueEx(key, "Ciel", 0, winreg.REG_SZ, cmd)
             else:
                 try:
@@ -344,7 +347,14 @@ def launch_companion():
         pass
 
 def toggle_mini_mode_from_tray():
+    global window
     show_ciel_window()
+    if window:
+        try:
+            window.evaluate_js("document.getElementById('btn-toggle-mini-mode')?.click()")
+            return
+        except Exception:
+            pass
     try:
         req.post(f"{FLASK_URL}/api/system/window_mode", json={"mode": "mini"}, timeout=2)
     except Exception:
@@ -400,7 +410,6 @@ def setup_global_hotkeys():
         import keyboard
         keyboard.add_hotkey("ctrl+shift+space", toggle_ciel_window)
         keyboard.add_hotkey("ctrl+alt+space", toggle_ciel_window)
-        keyboard.add_hotkey("alt+m", toggle_mini_mode_from_tray)
     except Exception as e:
         print("[Hotkeys] Error registering global hotkeys:", e)
 

@@ -1955,6 +1955,35 @@
   }
 
   // --- TASKS CENTER LOGIC ---
+  let taskPollTimer = null;
+
+  function formatTaskOutput(val) {
+    if (val == null) return '';
+    if (typeof val === 'string') return val.trim();
+    if (typeof val === 'object') {
+      const picked = val.final_output || val.result || val.message || val.summary;
+      if (typeof picked === 'string' && picked.trim()) return picked.trim();
+      try {
+        return JSON.stringify(val, null, 2);
+      } catch (e) {
+        return String(val);
+      }
+    }
+    return String(val);
+  }
+
+  function scheduleTaskPoll(shouldPoll) {
+    if (taskPollTimer) {
+      clearTimeout(taskPollTimer);
+      taskPollTimer = null;
+    }
+    if (shouldPoll) {
+      taskPollTimer = setTimeout(() => {
+        loadTasks();
+      }, 2500);
+    }
+  }
+
   async function loadTasks() {
     try {
       const res = await fetch('/api/tasks');
@@ -1963,37 +1992,48 @@
       state.tasks = tasks;
 
       const grid = $('tasks-grid');
+      if (!grid) return;
       grid.innerHTML = '';
 
       if (!tasks.length) {
         grid.innerHTML = '<div class="text-muted" style="grid-column: 1/-1; padding: 40px; text-align: center;">No active background tasks.</div>';
-        $('task-badge').style.display = 'none';
+        if ($('task-badge')) $('task-badge').style.display = 'none';
+        scheduleTaskPoll(state.activeView === 'tasks');
         return;
       }
 
-      const runningCount = tasks.filter(t => t.status === 'running').length;
-      if (runningCount > 0) {
-        $('task-badge').textContent = runningCount;
-        $('task-badge').style.display = 'block';
-      } else {
-        $('task-badge').style.display = 'none';
+      const activeCount = tasks.filter(t => t.status === 'running' || t.status === 'queued').length;
+      if ($('task-badge')) {
+        if (activeCount > 0) {
+          $('task-badge').textContent = activeCount;
+          $('task-badge').style.display = 'block';
+        } else {
+          $('task-badge').style.display = 'none';
+        }
       }
 
       tasks.forEach(task => {
         const card = document.createElement('div');
         card.className = 'task-card';
+        const statusMsg = task.progress_message || task.message || task.task_type || task.id;
+        const resultText = task.error ? `Error: ${task.error}` : formatTaskOutput(task.result);
+        const resultHtml = resultText
+          ? `<div class="task-result-box" style="margin-top:8px;padding:8px 10px;border-radius:8px;background:rgba(15,23,42,0.65);border:1px solid ${task.error ? 'rgba(248,113,113,0.35)' : 'rgba(56,189,248,0.18)'};font-size:11.5px;max-height:140px;overflow-y:auto;white-space:pre-wrap;color:${task.error ? '#fca5a5' : 'var(--text-secondary)'};">${escapeHtml(resultText.slice(0, 1200))}</div>`
+          : '';
+        const isActive = task.status === 'running' || task.status === 'queued';
         card.innerHTML = `
           <div class="task-card-header">
             <span class="task-type-badge">${escapeHtml(task.task_type || 'task')}</span>
-            <span class="task-status-pill ${task.status}">${task.status}</span>
+            <span class="task-status-pill ${escapeHtml(task.status)}">${escapeHtml(task.status)}</span>
           </div>
-          <div class="task-msg-preview">${escapeHtml(task.message || task.id)}</div>
+          <div class="task-msg-preview">${escapeHtml(statusMsg)}</div>
           <div class="task-progress-bar">
             <div class="task-progress-fill" style="width: ${task.progress || 0}%"></div>
           </div>
+          ${resultHtml}
           <div class="task-card-footer">
-            <span>Progress: ${task.progress || 0}%</span>
-            ${task.status === 'running' ? `<button class="btn-cancel-task" data-id="${task.id}"><i class="fas fa-stop"></i> Cancel</button>` : ''}
+            <span>Progress: ${task.progress || 0}%${task.duration_seconds != null ? ` · ${task.duration_seconds}s` : ''}</span>
+            ${isActive ? `<button class="btn-cancel-task" data-id="${escapeHtml(task.id)}"><i class="fas fa-stop"></i> Cancel</button>` : ''}
           </div>
         `;
 
@@ -2009,6 +2049,8 @@
 
         grid.appendChild(card);
       });
+
+      scheduleTaskPoll(activeCount > 0 || state.activeView === 'tasks');
     } catch (e) {
       console.warn('Error loading tasks:', e);
     }
@@ -2932,8 +2974,9 @@
       });
     }
 
-    // Initial state: load sidebar history & show welcome hero if empty
+    // Initial state: load sidebar history, background task badge & show welcome hero if empty
     loadSidebarChats();
+    loadTasks();
     if (!$('chat-feed').children.length) {
       createNewChat(true);
     }

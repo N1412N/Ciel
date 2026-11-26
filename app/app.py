@@ -55,7 +55,7 @@ from agent_tools import (
     set_permission_callback,
 )
 from task_manager import task_manager, TaskStatus
-from model_router import model_router
+from model_router import model_router, brain_manager
 import chat_engine
 
 app = Flask(__name__)
@@ -282,11 +282,54 @@ def clean_text_for_speech(text: str) -> str:
         text = cut[:dot + 1] if dot > 200 else cut + "..."
     return text
 
-def _run_tts_sync(text: str, filepath: str):
+def _run_tts_sync(text: str, base_filepath: str) -> str:
+    """Synthesize speech via edge-tts, with offline Windows SAPI5 WAV fallback."""
+    base_no_ext = re.sub(r"\.(?:mp3|wav)$", "", base_filepath, flags=re.I)
+    mp3_path = f"{base_no_ext}.mp3"
+    wav_path = f"{base_no_ext}.wav"
+
     async def _gen():
         comm = edge_tts.Communicate(text, voice=_TTS_VOICE, pitch=_TTS_PITCH, rate=_TTS_RATE)
-        await comm.save(filepath)
-    asyncio.run(_gen())
+        await asyncio.wait_for(comm.save(mp3_path), timeout=8.0)
+
+    try:
+        asyncio.run(_gen())
+        if os.path.isfile(mp3_path) and os.path.getsize(mp3_path) > 100:
+            return os.path.basename(mp3_path)
+    except Exception as edge_err:
+        log.warning(f"[TTS] edge_tts unavailable ({edge_err}); falling back to Windows SAPI5.")
+        try:
+            if os.path.exists(mp3_path):
+                os.remove(mp3_path)
+        except OSError:
+            pass
+
+    ps_script = (
+        "Add-Type -AssemblyName System.Speech\n"
+        "$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer\n"
+        "try {\n"
+        "  $voices = $synth.GetInstalledVoices() | Where-Object { $_.Enabled }\n"
+        "  $female = $voices | Where-Object { $_.VoiceInfo.Gender -eq 'Female' } | Select-Object -First 1\n"
+        "  if ($female) { $synth.SelectVoice($female.VoiceInfo.Name) }\n"
+        "} catch {}\n"
+        "$synth.Rate = 1\n"
+        "$synth.SetOutputToWaveFile($env:CIEL_TTS_OUT)\n"
+        "$synth.Speak($env:CIEL_TTS_TEXT)\n"
+        "$synth.Dispose()\n"
+    )
+    env = os.environ.copy()
+    env["CIEL_TTS_TEXT"] = text
+    env["CIEL_TTS_OUT"] = wav_path
+    subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+        env=env,
+        timeout=15,
+        check=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if not os.path.isfile(wav_path) or os.path.getsize(wav_path) <= 44:
+        raise RuntimeError("Offline Windows SAPI5 synthesis produced no audio output.")
+    return os.path.basename(wav_path)
 
 def _tts_cleanup_loop():
     while True:
@@ -306,58 +349,64 @@ def _tts_cleanup_loop():
 threading.Thread(target=_tts_cleanup_loop, daemon=True, name="tts_cleanup").start()
 
 PHONETIC_CORRECTIONS = {
-    # Screen context (Mirix)
-    r"\b(?:what(?:\s*is|\s*s)?\s*on\s*my\s*(?:skin|screen)|what(?:\s*is|\s*s)?\s*on\s*the\s*screen|screen\s*context|active\s*window|what\s*am\s*i\s*looking\s*at)\b": "what's on my screen",
+    # Screen context (anchored to full utterance so normal sentences remain untouched)
+    r"^(?:what(?:\s*is|\'s|\s+s)?\s+on\s+my\s+(?:skin|screen)|what(?:\s*is|\'s|\s+s)?\s+on\s+the\s+screen|screen\s+context|what\s+am\s+i\s+looking\s+at)$": "what's on my screen",
     # Workstation Routines
-    r"\b(?:start|activate|enter|launch)?\s*(?:coding|work|developer)\s*(?:mode|routine)\b": "start coding mode",
-    r"\b(?:start|activate|enter|launch)?\s*(?:focus|zen|deep\s*work)\s*(?:mode|routine)\b": "start focus mode",
-    r"\b(?:start|activate|enter|launch)?\s*(?:entertainment|chill|music)\s*(?:mode|routine)\b": "start entertainment mode",
+    r"^(?:(?:start|activate|enter|launch|enable)\s+)?(?:coding|work|developer)\s+(?:mode|routine)$": "start coding mode",
+    r"^(?:(?:start|activate|enter|launch|enable)\s+)?(?:focus|zen|deep\s*work)\s+(?:mode|routine)$": "start focus mode",
+    r"^(?:(?:start|activate|enter|launch|enable)\s+)?(?:entertainment|chill|music)\s+(?:mode|routine)$": "start entertainment mode",
     # Paint / MSPaint
-    r"\b(?:or\s+pint|open\s+pint|open\s+pin|paint|mspaint|ms\s+paint|pint|pin|point)\b": "open paint",
-    # YouTube / Music
-    r"\b(?:open\s+you\s+two|you\s+two|you\s+tube|utube|open\s+music|play\s+music|music|song|play\s+song)\b": "open music",
+    r"^(?:or\s+pint|(?:open|launch|start)\s+(?:pint|pin|paint|mspaint|ms\s+paint)|mspaint|ms\s+paint)$": "open paint",
+    # YouTube / Music (only standalone commands, preserves "play lofi hip hop song")
+    r"^(?:(?:open|play)\s+(?:you\s+two|you\s+tube|utube|music)|you\s+two|utube)$": "open music",
     # Brave
-    r"\b(?:open\s+rave|open\s+grave|brave|brave\s+browser)\b": "open brave",
+    r"^(?:(?:open|launch|start)\s+(?:rave|grave|brave|brave\s+browser)|brave\s+browser)$": "open brave",
     # Discord
-    r"\b(?:this\s+cord|dis\s+cord|open\s+this\s+cord|discord)\b": "open discord",
+    r"^(?:(?:open|launch|start)\s+(?:this\s+cord|dis\s+cord|discord)|this\s+cord|dis\s+cord)$": "open discord",
     # VS Code
-    r"\b(?:v\s*s\s*code|vs\s+code|code|visual\s+studio|visual\s+studio\s+code)\b": "open vscode",
+    r"^(?:(?:open|launch|start)\s+(?:v\s*s\s*code|vs\s+code|visual\s+studio\s+code)|v\s*s\s*code|visual\s+studio\s+code)$": "open vscode",
     # Notepad
-    r"\b(?:note\s+pad|notepad|open\s+note|notes)\b": "open notepad",
+    r"^(?:(?:open|launch|start)\s+(?:note\s+pad|notepad|note)|note\s+pad)$": "open notepad",
     # Calculator
-    r"\b(?:calc|calculator|calculater|cow)\b": "open calculator",
+    r"^(?:(?:open|launch|start)\s+(?:calc|calculator|calculater)|calculater)$": "open calculator",
     # Roblox
-    r"\b(?:road\s+blocks|ro\s+blocks|roblox|roblox\s+player)\b": "open roblox",
+    r"^(?:(?:open|launch|start)\s+(?:road\s+blocks|ro\s+blocks|roblox|roblox\s+player)|road\s+blocks|ro\s+blocks)$": "open roblox",
     # Opera
-    r"\b(?:upper|opera|opera\s+gx|operagx)\b": "open opera",
+    r"^(?:(?:open|launch|start)\s+(?:opera|opera\s+gx|operagx)|operagx)$": "open opera",
     # Thonny
-    r"\b(?:tony|funny|thonny)\b": "open thonny",
+    r"^(?:(?:open|launch|start)\s+(?:tony|thonny)|thonny)$": "open thonny",
     # Bilibili
-    r"\b(?:billy\s+billy|bili\s+bili|bilibili)\b": "open bilibili",
+    r"^(?:(?:open|launch|start)\s+(?:billy\s+billy|bili\s+bili|bilibili)|billy\s+billy|bili\s+bili)$": "open bilibili",
 }
 
 def correct_spoken_command(text: str) -> str:
     if not text:
         return ""
     clean = text.strip()
-    lower = clean.lower()
-    
-    # Strip any wake prefixes
-    lower = re.sub(r"^\s*(?:hey\s+|hi\s+|hello\s+|ok\s+|yo\s+|manas\s+)?(?:ciel|shell|seal|siel|ceel|she\'ll|shall|chill|kiel|cyan|cell|seel)\b[,\s.]*", "", lower).strip()
-    
+    wake_re = re.compile(
+        r"^\s*(?:hey\s+|hi\s+|hello\s+|ok\s+|yo\s+|manas\s+)?(?:ciel|shell|seal|siel|ceel|she\'ll|shall|chill|kiel|cyan|cell|seel)\b[,\s.:?!\-]*",
+        re.I,
+    )
+    stripped_original = wake_re.sub("", clean).strip()
+    if not stripped_original:
+        return ""
+
+    lower = stripped_original.lower()
+    check_lower = re.sub(r"[\s.?!,;]+$", "", lower).strip()
+
     # Preserve drawing, painting, sketching directives from being collapsed to "open paint"
-    if re.search(r"\b(?:draw|sketch|paint\s+(?:a|an|me|something|anything|the|in)|open\s+paint\s+and\s+draw)\b", lower, re.I):
+    if re.search(r"\b(?:draw|sketch|paint\s+(?:a|an|me|something|anything|the|in)|open\s+paint\s+and\s+draw)\b", check_lower, re.I):
         return lower
 
     for pattern, replacement in PHONETIC_CORRECTIONS.items():
-        if re.search(pattern, lower, re.I):
-            if lower.startswith(("open ", "launch ", "start ", "play ")):
-                action = lower.split()[0]
+        if re.match(pattern, check_lower, re.I):
+            if check_lower.startswith(("open ", "launch ", "start ", "play ")) and not replacement.startswith(("start ", "what's ")):
+                action = check_lower.split()[0]
                 target = replacement.replace("open ", "")
                 return f"{action} {target}"
             return replacement
-            
-    return clean
+
+    return stripped_original
 
 _conversation_window_until = 0.0
 
@@ -924,12 +973,12 @@ def api_tts():
     clean = clean_text_for_speech(raw_text)
     if not clean:
         return jsonify({"status": "error", "message": "Nothing speakable"}), 400
-    filename = f"ciel_{uuid.uuid4().hex[:10]}.mp3"
-    filepath = os.path.join(TTS_AUDIO_DIR, filename)
+    base_filename = f"ciel_{uuid.uuid4().hex[:10]}"
+    base_filepath = os.path.join(TTS_AUDIO_DIR, base_filename)
     try:
-        future = _tts_executor.submit(_run_tts_sync, clean, filepath)
-        future.result(timeout=30)
-        return jsonify({"status": "success", "audio_url": f"/api/tts/audio/{filename}", "spoken_text": clean})
+        future = _tts_executor.submit(_run_tts_sync, clean, base_filepath)
+        actual_filename = future.result(timeout=30)
+        return jsonify({"status": "success", "audio_url": f"/api/tts/audio/{actual_filename}", "spoken_text": clean})
     except Exception as e:
         log.error(f"[TTS] {e}")
         return jsonify({"status": "error", "message": str(e)}), 500
@@ -937,7 +986,8 @@ def api_tts():
 @app.route("/api/tts/audio/<filename>")
 def api_tts_audio(filename):
     safe = re.sub(r"[^a-zA-Z0-9_\-.]", "", filename)
-    return send_from_directory(TTS_AUDIO_DIR, safe, mimetype="audio/mpeg")
+    mime = "audio/wav" if safe.lower().endswith(".wav") else "audio/mpeg"
+    return send_from_directory(TTS_AUDIO_DIR, safe, mimetype=mime)
 
 @app.route("/api/voice/wake_status", methods=["GET"])
 def api_wake_status():
@@ -1000,7 +1050,7 @@ def api_listen_once():
     CHUNK       = 2048
     TARGET_RATE = 16000
     MAX_SEC     = 15.0      # Long command support (up to 15 seconds of speech)
-    SPEECH_RMS_THRESHOLD = 0.020   # Crisp voice detection threshold
+    SPEECH_RMS_THRESHOLD = 0.012   # Responsive voice detection for normal/soft mics
     MAX_SILENCE_CHUNKS   = 11      # ~0.50s pause after speech ends to finish
     MAX_CHUNKS  = int(RATE / CHUNK * MAX_SEC)
 
@@ -1434,6 +1484,30 @@ def api_vision_analyze():
         if "," in img_b64:
             img_b64 = img_b64.split(",", 1)[1]
 
+        # 1. Try configured cloud multimodal provider first (Gemini / OpenAI)
+        try:
+            provider, model_name, api_key, base_url = brain_manager.get_effective_provider()
+            if provider in ("gemini", "openai") and api_key and base_url:
+                headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+                payload = {
+                    "model": model_name,
+                    "messages": [{
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompt},
+                            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{img_b64}"}},
+                        ],
+                    }],
+                    "max_tokens": 1024,
+                }
+                cr = requests.post(f"{base_url.rstrip('/')}/chat/completions", headers=headers, json=payload, timeout=45)
+                if cr.status_code == 200:
+                    cmsg = (cr.json().get("choices", [{}])[0].get("message", {}).get("content", "") or "").strip()
+                    if cmsg:
+                        return jsonify({"status": "success", "analysis": cmsg, "model": f"{provider}:{model_name}"})
+        except Exception as ce:
+            log.warning(f"[Vision] Cloud vision fallback: {ce}")
+
         vision_model = config.ollama.vision_model
         ollama_url = config.ollama.api_url
         try:
@@ -1501,7 +1575,10 @@ def api_system_startup():
                     if os.path.exists(ciel_exe):
                         cmd = f'"{ciel_exe}" --tray'
                     else:
-                        cmd = f'pythonw.exe "{os.path.join(APP_DIR, "launch_desktop.py")}" --tray'
+                        py_dir = os.path.dirname(os.path.abspath(sys.executable))
+                        pythonw_cand = os.path.join(py_dir, "pythonw.exe")
+                        py_runner = pythonw_cand if os.path.exists(pythonw_cand) else sys.executable
+                        cmd = f'"{py_runner}" "{os.path.join(APP_DIR, "launch_desktop.py")}" --tray'
                     winreg.SetValueEx(key, "Ciel", 0, winreg.REG_SZ, cmd)
                 else:
                     try:

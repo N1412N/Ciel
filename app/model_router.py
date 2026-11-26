@@ -60,7 +60,7 @@ class BrainConfigManager:
             "groq_api_key": os.environ.get("GROQ_API_KEY", "").strip(),
             "groq_model": os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile"),
             "gemini_api_key": os.environ.get("GEMINI_API_KEY", "").strip(),
-            "gemini_model": os.environ.get("GEMINI_MODEL", "gemini-2.0-flash"),
+            "gemini_model": os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"),
             "openai_api_key": os.environ.get("OPENAI_API_KEY", "").strip(),
             "openai_base_url": os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").strip(),
             "openai_model": os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
@@ -125,8 +125,12 @@ class BrainConfigManager:
 
             try:
                 self.config_path.parent.mkdir(parents=True, exist_ok=True)
-                with open(self.config_path, "w", encoding="utf-8") as f:
+                tmp_path = self.config_path.with_suffix(".json.tmp")
+                with open(tmp_path, "w", encoding="utf-8") as f:
                     json.dump(self._data, f, indent=2)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp_path, self.config_path)
                 log.info(f"[BrainConfig] Updated brain settings. Provider: {self._data.get('active_provider')}")
             except Exception as e:
                 log.error(f"[BrainConfig] Failed to save {self.config_path}: {e}")
@@ -148,7 +152,7 @@ class BrainConfigManager:
             if p == "groq" and groq_key:
                 return "groq", self._data.get("groq_model", "llama-3.3-70b-versatile"), groq_key, "https://api.groq.com/openai/v1"
             if p == "gemini" and gemini_key:
-                return "gemini", self._data.get("gemini_model", "gemini-2.0-flash"), gemini_key, "https://generativelanguage.googleapis.com/v1beta/openai"
+                return "gemini", self._data.get("gemini_model", "gemini-2.5-flash"), gemini_key, "https://generativelanguage.googleapis.com/v1beta/openai"
             if p == "openai" and openai_key:
                 base = self._data.get("openai_base_url", "https://api.openai.com/v1").strip()
                 return "openai", self._data.get("openai_model", "gpt-4o-mini"), openai_key, base
@@ -159,7 +163,7 @@ class BrainConfigManager:
             if groq_key:
                 return "groq", self._data.get("groq_model", "llama-3.3-70b-versatile"), groq_key, "https://api.groq.com/openai/v1"
             if gemini_key:
-                return "gemini", self._data.get("gemini_model", "gemini-2.0-flash"), gemini_key, "https://generativelanguage.googleapis.com/v1beta/openai"
+                return "gemini", self._data.get("gemini_model", "gemini-2.5-flash"), gemini_key, "https://generativelanguage.googleapis.com/v1beta/openai"
             if openai_key:
                 base = self._data.get("openai_base_url", "https://api.openai.com/v1").strip()
                 return "openai", self._data.get("openai_model", "gpt-4o-mini"), openai_key, base
@@ -381,7 +385,7 @@ class ModelRouter:
                 url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
                 headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
                 payload = {
-                    "model": model or "gemini-2.0-flash",
+                    "model": model or "gemini-2.5-flash",
                     "messages": [{"role": "user", "content": "Respond with 'ONLINE'"}],
                     "max_tokens": 10,
                 }

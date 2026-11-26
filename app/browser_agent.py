@@ -129,7 +129,7 @@ def _get_browser_llm(prefer_vision: bool = False):
     gemini_key = os.environ.get("GEMINI_API_KEY")
     if gemini_key:
         try:
-            return ChatGoogle(model=os.environ.get("GEMINI_MODEL", "gemini-2.0-flash"), api_key=gemini_key)
+            return ChatGoogle(model=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"), api_key=gemini_key)
         except Exception as e:
             log.warning(f"Could not initialize ChatGoogle: {e}")
 
@@ -190,13 +190,25 @@ async def _run_browser_task_async(
             profile_kwargs["user_data_dir"] = str(PERSISTENT_BROWSER_DIR)
 
     browser = Browser(browser_profile=BrowserProfile(**profile_kwargs))
-    agent = Agent(
-        task=task,
-        llm=llm,
-        browser=browser,
-        max_actions_per_step=4,
-        use_vision="auto",
+    vision_setting = (
+        False
+        if llm.__class__.__name__ == "ChatOllama" and "vl" not in str(getattr(llm, "model", "")).lower()
+        else "auto"
     )
+    agent_kwargs: Dict[str, Any] = {
+        "task": task,
+        "llm": llm,
+        "browser": browser,
+        "max_actions_per_step": 4,
+        "use_vision": vision_setting,
+    }
+    try:
+        import inspect
+        if "enable_signal_handler" in inspect.signature(Agent.__init__).parameters:
+            agent_kwargs["enable_signal_handler"] = False
+    except Exception:
+        pass
+    agent = Agent(**agent_kwargs)
 
     try:
         history = await agent.run(max_steps=max_steps)

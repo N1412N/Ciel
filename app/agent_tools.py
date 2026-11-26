@@ -4,6 +4,7 @@ Autonomous tool execution for Manas Ciel desktop assistant.
 Every destructive action requires explicit user permission via the callback.
 """
 
+import contextlib
 import io
 import json
 import os
@@ -22,6 +23,17 @@ from config import config
 from security import SecurityError, validate_http_url, workspace_path
 
 DEFAULT_WORKSPACE = str(config.paths.workspace_dir)
+IMAGE_DIR = Path(config.paths.image_dir)
+
+@contextlib.contextmanager
+def _temporarily_disable_failsafe(pg_mod):
+    """Prevent corner-parked mouse cursors from breaking pure keyboard calls."""
+    prev = getattr(pg_mod, "FAILSAFE", True)
+    pg_mod.FAILSAFE = False
+    try:
+        yield
+    finally:
+        pg_mod.FAILSAFE = prev
 
 def _resolve_safe_path(raw_path: str, allow_outside: bool = False) -> str:
     """Validate that path remains inside workspace unless explicitly permitted."""
@@ -577,37 +589,58 @@ def tool_analyze_clipboard(instruction: str = "") -> str:
     )
 
 def tool_take_screenshot(save_path: str = "") -> str:
-    """Capture the full screen and return as base64 PNG (and optionally save to disk)."""
+    """Capture the full screen, save to static images, and return a renderable image link."""
+    import io
+    png_bytes = None
     try:
         import mss
-        import base64
         with mss.mss() as sct:
             monitor = sct.monitors[0]
             sct_img = sct.grab(monitor)
             png_bytes = mss.tools.to_png(sct_img.rgb, sct_img.size)
-        b64 = base64.b64encode(png_bytes).decode()
-        result = f"[SCREENSHOT]\n<img src=\"data:image/png;base64,{b64[:500]}...\" />\n(Screenshot captured successfully, {len(b64):,} chars)"
+    except Exception:
+        try:
+            from PIL import ImageGrab
+            grabbed = ImageGrab.grab()
+            buf = io.BytesIO()
+            grabbed.save(buf, format="PNG")
+            png_bytes = buf.getvalue()
+        except Exception as e:
+            return f"[ERROR] Screenshot failed: {e}"
+
+    try:
+        out_dir = Path(IMAGE_DIR)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        fname = f"screenshot_{int(time.time() * 1000)}.png"
+        static_path = out_dir / fname
+        static_path.write_bytes(png_bytes)
+
+        result = (
+            f"[SCREENSHOT]\n"
+            f"<img src=\"/static/images/{fname}\" alt=\"Desktop Screenshot\" style=\"max-width:95%;border-radius:10px;margin:8px 0;\" />\n"
+            f"(Screenshot captured successfully: `{fname}`, {len(png_bytes):,} bytes)"
+        )
         if save_path:
-            save_path = os.path.expanduser(save_path.strip())
-            os.makedirs(os.path.dirname(os.path.abspath(save_path)), exist_ok=True)
-            with open(save_path, "wb") as f:
+            try:
+                safe_dest = _resolve_safe_path(save_path)
+            except SecurityError as se:
+                return f"[SECURITY BLOCK] {se}"
+            os.makedirs(os.path.dirname(os.path.abspath(safe_dest)), exist_ok=True)
+            with open(safe_dest, "wb") as f:
                 f.write(png_bytes)
-            result += f"\n[Saved to: {save_path}]"
+            result += f"\n[Saved to: {safe_dest}]"
         return result
-    except ImportError:
-        return "[ERROR] Screenshot requires the 'mss' package. Run: pip install mss"
     except Exception as e:
         return f"[ERROR] Screenshot failed: {e}"
 
-def tool_generate_image(prompt: str, image_model: str = "counterfeit-v3", width: int = 512, height: int = 768, steps: int = 20) -> str:
+def tool_generate_image(prompt: str, image_model: str = "sdxl-turbo", width: int = 512, height: int = 512, steps: int = 4) -> str:
     """Generate and synthesize an AI anime/artwork image using Ciel's layered diffusion pipeline."""
     import os
-    import io
     import base64
     import shutil
     import requests
 
-    clean_prompt = prompt.strip()
+    clean_prompt = (prompt or "").strip()
     if clean_prompt.lower() in ["something", "anything", "a picture", "an image", "anime", "anime girl"]:
         clean_prompt = "1girl, silver hair, glowing blue eyes, elegant magical robes, fantasy library background, cinematic lighting, masterpiece, 8k"
     elif not any(k in clean_prompt.lower() for k in ["masterpiece", "detailed", "art", "render", "photo"]):
@@ -622,6 +655,8 @@ def tool_generate_image(prompt: str, image_model: str = "counterfeit-v3", width:
         }, timeout=180)
         if res.status_code == 200:
             data = res.json()
+        else:
+            return f"[ERROR] Image generation failed: HTTP {res.status_code} {res.text[:200]}"
     except Exception:
         return (
             f"[ERROR] Ciel Image Generator is not running at {studio_url}. "
@@ -629,25 +664,45 @@ def tool_generate_image(prompt: str, image_model: str = "counterfeit-v3", width:
         )
 
     if data and data.get("status") == "success":
-        fname = data.get("filename")
-        rel_url = data.get("image_url")
+        fname = os.path.basename(data.get("filename") or f"ciel_art_{int(time.time())}.png")
+        out_dir = Path(IMAGE_DIR)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        local_img_path = out_dir / fname
+
+        raw_b64 = data.get("image_b64") or ""
+        if raw_b64:
+            if "," in raw_b64:
+                raw_b64 = raw_b64.split(",", 1)[1]
+            try:
+                local_img_path.write_bytes(base64.b64decode(raw_b64))
+            except Exception as dec_err:
+                log_security.warning(f"[ImageGen] Failed decoding image_b64: {dec_err}")
+        elif not local_img_path.exists():
+            studio_src = Path(r"C:\Users\Lenovo\CielImage\app\static\images") / fname
+            if studio_src.is_file():
+                try:
+                    shutil.copy2(studio_src, local_img_path)
+                except Exception:
+                    pass
+
+        rel_url = f"/static/images/{fname}"
 
         # Copy to Desktop and open for Master
         desk = os.path.expanduser(r"~\OneDrive\Desktop")
         if not os.path.exists(desk):
             desk = os.path.expanduser(r"~\Desktop")
-        app_dir = os.path.dirname(os.path.abspath(__file__))
-        src_path = os.path.join(app_dir, "static", "images", fname)
         saved_desk_path = ""
-        if os.path.exists(src_path):
+        if local_img_path.is_file():
             try:
+                os.makedirs(desk, exist_ok=True)
                 dest_path = os.path.join(desk, f"Ciel_Artwork_{fname}")
-                shutil.copy2(src_path, dest_path)
+                shutil.copy2(local_img_path, dest_path)
                 saved_desk_path = dest_path
-                try:
-                    os.startfile(dest_path)
-                except Exception:
-                    pass
+                if "unittest" not in sys.modules and not os.environ.get("PYTEST_CURRENT_TEST"):
+                    try:
+                        os.startfile(dest_path)
+                    except Exception:
+                        pass
             except Exception:
                 pass
 
@@ -2345,8 +2400,8 @@ def tool_computer_mouse(action: str = "click", x: float = None, y: float = None,
         else:
             real_x = int(x)
             real_y = int(y)
-        real_x = max(0, min(screen_w - 1, real_x))
-        real_y = max(0, min(screen_h - 1, real_y))
+        real_x = max(2, min(max(2, screen_w - 3), real_x))
+        real_y = max(2, min(max(2, screen_h - 3), real_y))
 
     action_lower = action.lower().strip()
     if not request_permission("COMPUTER MOUSE", f"Mouse {action_lower} at ({x}, {y})"):
@@ -2414,46 +2469,42 @@ def tool_computer_keyboard(action: str = "type", text: str = "", keys: list = No
         return f"[DENIED] Master cancelled keyboard action '{action_lower}'."
 
     try:
-        if action_lower in ["type", "paste", "write"]:
-            if not text:
-                return "[Notice] No text provided to type."
-            if len(text) > 10 or "\n" in text or not text.isascii():
-                old_clip = ""
-                try:
-                    old_clip = pyperclip.paste()
-                except Exception:
-                    pass
-                pyperclip.copy(text)
-                time.sleep(0.05)
-                pyautogui.hotkey("ctrl", "v")
-                time.sleep(0.05)
-            else:
-                pyautogui.write(text, interval=delay)
-
-            if press_enter:
-                time.sleep(0.05)
-                pyautogui.press("enter")
-            return f"[Report] Successfully typed {len(text)} characters{' with Enter' if press_enter else ''}."
-
-        elif action_lower in ["press", "key"]:
-            if isinstance(keys, list):
-                for k in keys:
-                    pyautogui.press(str(k).lower())
+        with _temporarily_disable_failsafe(pyautogui):
+            if action_lower in ["type", "paste", "write"]:
+                if not text:
+                    return "[Notice] No text provided to type."
+                if len(text) > 10 or "\n" in text or not text.isascii():
+                    pyperclip.copy(text)
                     time.sleep(0.05)
-                return f"[Report] Pressed keys: {', '.join(str(k) for k in keys)}."
-            elif text:
-                for k in text.replace(",", " ").split():
-                    pyautogui.press(k.lower())
+                    pyautogui.hotkey("ctrl", "v")
                     time.sleep(0.05)
-                return f"[Report] Pressed key: '{text}'."
-            return "[Notice] No key specified to press."
+                else:
+                    pyautogui.write(text, interval=delay)
 
-        elif action_lower in ["hotkey", "shortcut"]:
-            combo = keys if isinstance(keys, list) else [k.strip().lower() for k in text.replace("+", " ").split()]
-            if combo:
-                pyautogui.hotkey(*combo)
-                return f"[Report] Executed hotkey: {' + '.join(combo)}."
-            return "[Notice] No hotkey combination specified."
+                if press_enter:
+                    time.sleep(0.05)
+                    pyautogui.press("enter")
+                return f"[Report] Successfully typed {len(text)} characters{' with Enter' if press_enter else ''}."
+
+            elif action_lower in ["press", "key"]:
+                if isinstance(keys, list):
+                    for k in keys:
+                        pyautogui.press(str(k).lower())
+                        time.sleep(0.05)
+                    return f"[Report] Pressed keys: {', '.join(str(k) for k in keys)}."
+                elif text:
+                    for k in text.replace(",", " ").split():
+                        pyautogui.press(k.lower())
+                        time.sleep(0.05)
+                    return f"[Report] Pressed key: '{text}'."
+                return "[Notice] No key specified to press."
+
+            elif action_lower in ["hotkey", "shortcut"]:
+                combo = keys if isinstance(keys, list) else [k.strip().lower() for k in text.replace("+", " ").split()]
+                if combo:
+                    pyautogui.hotkey(*combo)
+                    return f"[Report] Executed hotkey: {' + '.join(combo)}."
+                return "[Notice] No hotkey combination specified."
 
         return f"[Notice] Unknown keyboard action '{action}'."
     except Exception as e:
@@ -2504,11 +2555,14 @@ def tool_computer_see(save_path: str = "") -> str:
         ]
 
         if save_path and png_bytes:
-            save_path = os.path.expanduser(save_path.strip())
-            os.makedirs(os.path.dirname(os.path.abspath(save_path)), exist_ok=True)
-            with open(save_path, "wb") as f:
+            try:
+                safe_dest = _resolve_safe_path(save_path)
+            except SecurityError as se:
+                return f"[SECURITY BLOCK] {se}"
+            os.makedirs(os.path.dirname(os.path.abspath(safe_dest)), exist_ok=True)
+            with open(safe_dest, "wb") as f:
                 f.write(png_bytes)
-            res.append(f"- **Saved Image**: `{save_path}`")
+            res.append(f"- **Saved Image**: `{safe_dest}`")
 
         return "\n".join(res)
     except Exception as e:
@@ -2998,20 +3052,60 @@ def tool_forget_fact(fact_id_or_keyword: str) -> str:
         return f"[MEMORY ERROR] {e}"
 
 def tool_analyze_screen(prompt: str = "Analyze what is happening on my screen, identify any errors or code details, and give helpful guidance.") -> str:
-    """Capture the current workstation screen and analyze it with Ciel's local vision AI engine."""
-    import mss
+    """Capture the current workstation screen and analyze it with Ciel's cloud or local vision AI engine."""
     import base64
+    import io
     import requests
     from config import config
-    
+
+    png_bytes = b""
+    resolution_str = "Unknown"
     try:
+        import mss
         with mss.mss() as sct:
             monitor = sct.monitors[0]
             sct_img = sct.grab(monitor)
             png_bytes = mss.tools.to_png(sct_img.rgb, sct_img.size)
+            resolution_str = f"{sct_img.size[0]}x{sct_img.size[1]}"
+    except Exception:
+        try:
+            from PIL import ImageGrab
+            grabbed = ImageGrab.grab()
+            buf = io.BytesIO()
+            grabbed.save(buf, format="PNG")
+            png_bytes = buf.getvalue()
+            resolution_str = f"{grabbed.size[0]}x{grabbed.size[1]}"
+        except Exception:
+            png_bytes = b""
+
+    if png_bytes:
         b64 = base64.b64encode(png_bytes).decode("utf-8")
-        
-        # Try Ollama Vision Model
+        # 1. Try configured Cloud Vision provider (Gemini / OpenAI) if active
+        try:
+            from model_router import brain_manager
+            provider, model_name, api_key, base_url = brain_manager.get_effective_provider()
+            if provider in ("gemini", "openai") and api_key and base_url:
+                headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+                payload = {
+                    "model": model_name,
+                    "messages": [{
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompt},
+                            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+                        ],
+                    }],
+                    "max_tokens": 1024,
+                }
+                cr = requests.post(f"{base_url.rstrip('/')}/chat/completions", headers=headers, json=payload, timeout=45)
+                if cr.status_code == 200:
+                    c_ans = (cr.json().get("choices", [{}])[0].get("message", {}).get("content", "") or "").strip()
+                    if c_ans:
+                        return f"[SCREEN VISION ANALYSIS - {provider}:{model_name}]\n{c_ans}"
+        except Exception:
+            pass
+
+        # 2. Try Ollama Vision Model
         ollama_url = config.ollama.api_url
         vision_model = config.ollama.vision_model
         try:
@@ -3031,12 +3125,10 @@ def tool_analyze_screen(prompt: str = "Analyze what is happening on my screen, i
                     return f"[SCREEN VISION ANALYSIS - {vision_model}]\n{answer}"
         except Exception:
             pass
-            
-        # Fallback to situational context inspection
-        sit_context = tool_inspect_screen_context()
-        return f"[SCREEN CAPTURED]\n(Resolution: {sct_img.size[0]}x{sct_img.size[1]})\n{sit_context}\n\nNotice: Local vision model ({vision_model}) is preparing. Active window context analyzed above."
-    except Exception as e:
-        return f"[SCREEN ERROR] Failed to analyze screen: {e}"
+
+    # 3. Fallback to situational context inspection
+    sit_context = tool_inspect_screen_context()
+    return f"[SCREEN CAPTURED]\n(Resolution: {resolution_str})\n{sit_context}\n\nNotice: Vision AI fallback active; active window context analyzed above."
 
 
 
@@ -3126,8 +3218,8 @@ def tool_executive_briefing() -> str:
 
     # 3. Workspace Git Status
     try:
-        git_b = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True, cwd=str(WORKSPACE)).stdout.strip()
-        git_st = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, cwd=str(WORKSPACE)).stdout.strip()
+        git_b = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True, cwd=str(DEFAULT_WORKSPACE)).stdout.strip()
+        git_st = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, cwd=str(DEFAULT_WORKSPACE)).stdout.strip()
         diff_count = len(git_st.splitlines()) if git_st else 0
         lines.append(f"- **Workspace (`Ciel`)**: Branch `{git_b or 'main'}` | {diff_count} modified file(s)")
     except Exception:
@@ -3146,7 +3238,7 @@ def tool_executive_briefing() -> str:
         lines.append("- **Neural Engine (Ollama)**: Standby")
 
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    lines.append(f"- **Wisdom Core**: All 54 automation tools primed. Standing by for Master's directives.")
+    lines.append(f"- **Wisdom Core**: All {len(TOOLS)} automation tools primed. Standing by for Master's directives.")
     lines.append(f"\n*Telemetry captured at {now_str}*")
     record_authority_audit("executive_briefing", ToolRiskLevel.READ_ONLY, "EXECUTED", "Generated executive briefing")
     return "\n".join(lines)
@@ -3168,9 +3260,15 @@ def tool_calculate(expression: str) -> str:
 
 def tool_read_pdf(file_path: str, pages: str = "", max_chars: int = 50000) -> str:
     """Extract structured text content from PDF documents with optional page range."""
-    path = Path(file_path)
+    try:
+        safe_path = _resolve_safe_path(file_path, allow_outside=_allow_read_all_files)
+    except SecurityError as se:
+        return f"[SECURITY BLOCK] {se}"
+    path = Path(safe_path)
     if not path.is_file() or path.suffix.lower() != ".pdf":
         return f"[ERROR] File is not a valid PDF: '{file_path}'"
+    if not request_permission("READ PDF", f"Read PDF document: {path}"):
+        return "[PERMISSION DENIED] Master declined PDF read."
     try:
         from pypdf import PdfReader
         reader = PdfReader(str(path))
@@ -3248,12 +3346,13 @@ def tool_get_weather(location: str = "Tokyo", units: str = "metric") -> str:
 def tool_http_request(url: str, method: str = "GET", headers: dict = None, json_body: dict = None, params: dict = None, timeout: int = 15) -> str:
     """Send an HTTP request to any API endpoint or webhook (GET, POST, PUT, DELETE, PATCH)."""
     import httpx
-    u = (url or "").strip()
+    try:
+        u = validate_http_url((url or "").strip())
+    except SecurityError as se:
+        return f"[SECURITY BLOCK] {se}"
     m = (method or "GET").upper().strip()
-    if not u.startswith(("http://", "https://")):
-        return f"[ERROR] Invalid URL protocol. URL must start with http:// or https://: '{u}'"
-    if any(h in u.lower() for h in ["169.254.169.254", "metadata.google.internal"]):
-        return "[ERROR] Access to cloud instance metadata services is prohibited."
+    if not request_permission("HTTP REQUEST", f"{m} {u}"):
+        return "[PERMISSION DENIED] Master declined HTTP request."
     try:
         with httpx.Client(follow_redirects=True, timeout=timeout) as client:
             resp = client.request(m, u, headers=headers, json=json_body, params=params)
@@ -4045,13 +4144,6 @@ def tool_system_telemetry() -> str:
     except Exception as e:
         return f"[Error] Telemetry capture failed: {e}"
 
-import contextlib
-
-_direct_state = threading.local()
-
-def _is_in_direct_or_preauth() -> bool:
-    return bool(getattr(_direct_state, "direct", False) or getattr(_direct_state, "preauthorized", False))
-
 def handle_direct_command(user_text: str) -> tuple[bool, str]:
     """
     Directly execute standard desktop directives (open app, play music, volume, media, presentations, etc.)
@@ -4063,16 +4155,6 @@ def handle_direct_command(user_text: str) -> tuple[bool, str]:
         return _handle_direct_command_inner(user_text)
     finally:
         _direct_state.direct = prev
-
-@contextlib.contextmanager
-def authorized_background_execution():
-    """Authorize scheduled/triggered automation pipelines on the current worker thread."""
-    prev = getattr(_direct_state, "preauthorized", False)
-    _direct_state.preauthorized = True
-    try:
-        yield
-    finally:
-        _direct_state.preauthorized = prev
 
 def _handle_direct_command_inner(user_text: str) -> tuple[bool, str]:
     if not user_text:
@@ -4118,8 +4200,20 @@ def _handle_direct_command_inner(user_text: str) -> tuple[bool, str]:
         return True, res
 
     # 0. Screen Context & Perception
-    if clean in ["what's on my screen", "whats on my screen", "screen context", "what am i looking at", "active window", "inspect screen", "see screen"]:
+    if clean in ["screen context", "active window", "screen resolution", "cursor position"]:
         res = tool_computer_see()
+        return True, res
+
+    if (
+        clean in [
+            "what's on my screen", "whats on my screen", "what am i looking at",
+            "look at this", "look at my screen", "analyze screen",
+            "check screen", "check my screen", "inspect screen",
+            "inspect my screen", "inspect screen vision", "see screen",
+        ]
+        or re.match(r"^(?:please\s+)?take\s+a\s+screenshot(?:\s+of\s+my\s+screen)?\s+and\s+.+$", clean, re.I)
+    ):
+        res = tool_analyze_screen(prompt=user_text)
         return True, res
 
     # 0.1 Clipboard Analysis & Inspection
@@ -4253,22 +4347,37 @@ def _handle_direct_command_inner(user_text: str) -> tuple[bool, str]:
         res = tool_computer_keyboard(action="press", text=k)
         return True, res
 
-    m_type = re.match(r"^(?:type|paste|write)\s+([^\r\n]+)$", clean, re.I)
+    m_type = re.match(
+        r"^(?:(?:keyboard\s+type|type\s+text|type\s+out|paste\s+text)\s+([^\r\n]+)|type\s+[\"']([^\r\n\"']+)[\"'])$",
+        clean, re.I,
+    )
     if m_type:
-        txt = m_type.group(1).strip().strip("'\"")
+        txt = (m_type.group(1) or m_type.group(2) or "").strip().strip("'\"")
         res = tool_computer_keyboard(action="type", text=txt)
         return True, res
 
-    m_focus = re.match(r"^(?:focus|switch\s+to|bring\s+up)\s+([a-zA-Z0-9\s\.\-]+)$", clean, re.I)
-    if m_focus:
-        tgt = m_focus.group(1).strip()
-        res = tool_focus_window(tgt)
-        return True, res
-
-    m_routine = re.match(r"^(?:start|activate|launch|enter|set)?\s*(coding|work|developer|focus|deep\s+work|zen|entertainment|chill|music)\s*(?:mode|routine)$", clean, re.I)
+    # Match workstation routines BEFORE generic window focus so "focus mode" / "enable focus mode" work reliably
+    m_routine = re.match(
+        r"^(?:please\s+)?(?:(?:start|activate|launch|enter|set|enable|turn\s+on)\s+)?(coding|work|developer|focus|deep\s+work|zen|entertainment|chill|music)\s+(?:mode|routine)$",
+        clean, re.I,
+    )
     if m_routine:
         mode = m_routine.group(1).replace(" ", "_")
         res = tool_launch_routine(mode)
+        return True, res
+
+    if clean in ["focus routine", "focus mode", "enable focus mode", "start focus mode", "enter focus mode", "deep work", "do not disturb"]:
+        res = tool_launch_routine("focus")
+        return True, res
+
+    m_focus = re.match(r"^(?:focus\s+window|switch\s+to(?:\s+window)?|bring\s+up(?:\s+window)?)\s+([a-zA-Z0-9\s\.\-]+)$", clean, re.I)
+    if not m_focus:
+        m_focus_single = re.match(r"^focus\s+([a-zA-Z0-9\.\-]+)$", clean, re.I)
+        if m_focus_single and m_focus_single.group(1).lower() not in {"on", "mode", "routine", "me", "here", "now"}:
+            m_focus = m_focus_single
+    if m_focus:
+        tgt = m_focus.group(1).strip()
+        res = tool_focus_window(tgt)
         return True, res
 
     # 2. System Audio & Volume Control
@@ -4369,11 +4478,6 @@ def _handle_direct_command_inner(user_text: str) -> tuple[bool, str]:
     m_recall = re.match(r"^(?:what\s+do\s+you\s+remember|recall\s+memories|list\s+memories|show\s+memories)$", clean, re.I)
     if m_recall:
         res = tool_recall_memories()
-        return True, res
-
-    # Screen vision direct directives
-    if clean in ["look at this", "look at my screen", "what's on my screen", "whats on my screen", "analyze screen", "check screen", "inspect screen vision"]:
-        res = tool_analyze_screen()
         return True, res
 
     if clean in ["take screenshot", "capture screen", "screenshot"]:
