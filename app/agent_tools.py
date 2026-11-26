@@ -72,7 +72,22 @@ def get_allow_read_all() -> bool:
     global _allow_read_all_files
     return _allow_read_all_files
 
-_in_direct_command = False
+import contextlib
+
+_direct_state = threading.local()
+
+def _is_in_direct_or_preauth() -> bool:
+    return bool(getattr(_direct_state, "direct", False) or getattr(_direct_state, "preauthorized", False))
+
+@contextlib.contextmanager
+def authorized_background_execution():
+    """Authorize scheduled/triggered automation pipelines on the current worker thread."""
+    prev = getattr(_direct_state, "preauthorized", False)
+    _direct_state.preauthorized = True
+    try:
+        yield
+    finally:
+        _direct_state.preauthorized = prev
 _preferred_browser = None
 _active_chrome_profile = None
 _preferred_browser_exe = None
@@ -269,7 +284,7 @@ def is_destructive_command(command: str) -> bool:
     return bool(_DESTRUCTIVE_CMD_PATTERNS.search(command or ""))
 
 def request_permission(action_type: str, description: str, force_prompt: bool = False) -> bool:
-    if (_in_direct_command or _autonomous_mode) and not force_prompt:
+    if (_is_in_direct_or_preauth() or _autonomous_mode) and not force_prompt:
         return True
     if _permission_callback is None:
         import sys
@@ -400,27 +415,6 @@ def tool_delete_file(path: str) -> str:
                 return f"[SUCCESS] Folder deleted: {path}"
     except Exception as e:
         return f"[ERROR] Could not delete: {e}"
-
-def tool_run_python(script_path: str) -> str:
-    t0 = time.time()
-    script_path = os.path.expanduser(script_path.strip())
-    if not os.path.isfile(script_path):
-        return f"[ERROR] Script not found: {script_path}"
-    if not request_permission("RUN PYTHON", f"Execute Python script: {script_path}"):
-        record_authority_audit("run_python", ToolRiskLevel.SYSTEM_CONTROL, "DENIED", script_path)
-        return f"[DENIED] Master cancelled Python execution: {script_path}"
-    try:
-        cmd_timeout = config.limits.command_timeout_seconds
-        result = subprocess.run([sys.executable, script_path], capture_output=True, text=True, timeout=cmd_timeout)
-        out = f"[SCRIPT OUTPUT]\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}\nEXIT CODE: {result.returncode}"
-        if len(out) > config.limits.max_output_length_chars:
-            out = out[:config.limits.max_output_length_chars] + f"\n... [Output truncated: exceeded {config.limits.max_output_length_chars} characters]"
-        record_authority_audit("run_python", ToolRiskLevel.SYSTEM_CONTROL, "EXECUTED", script_path, (time.time() - t0) * 1000)
-        return out
-    except subprocess.TimeoutExpired:
-        return f"[ERROR] Script timed out after {config.limits.command_timeout_seconds} seconds."
-    except Exception as e:
-        return f"[ERROR] Could not run script: {e}"
 
 def tool_run_command(command: str) -> str:
     t0 = time.time()
@@ -614,14 +608,10 @@ def tool_generate_image(prompt: str, image_model: str = "counterfeit-v3", width:
     import requests
 
     clean_prompt = prompt.strip()
-    try:
-        from app import expand_anime_prompt
-        clean_prompt = expand_anime_prompt(clean_prompt)
-    except Exception:
-        if clean_prompt.lower() in ["something", "anything", "a picture", "an image", "anime", "anime girl"]:
-            clean_prompt = "1girl, silver hair, glowing blue eyes, elegant magical robes, fantasy library background, cinematic lighting, masterpiece, 8k"
-        elif not any(k in clean_prompt.lower() for k in ["masterpiece", "detailed", "art", "render", "photo"]):
-            clean_prompt = f"{clean_prompt}, highly detailed anime artwork, beautiful cel-shading, masterpiece"
+    if clean_prompt.lower() in ["something", "anything", "a picture", "an image", "anime", "anime girl"]:
+        clean_prompt = "1girl, silver hair, glowing blue eyes, elegant magical robes, fantasy library background, cinematic lighting, masterpiece, 8k"
+    elif not any(k in clean_prompt.lower() for k in ["masterpiece", "detailed", "art", "render", "photo"]):
+        clean_prompt = f"{clean_prompt}, highly detailed anime artwork, beautiful cel-shading, masterpiece"
 
     studio_url = os.environ.get("CIEL_STUDIO_URL", "http://127.0.0.1:5001").rstrip("/")
     data = None
@@ -2880,165 +2870,6 @@ def tool_execute_computer_task(target: str, task_description: str = "", steps: l
     return "\n".join(log_steps)
 
 
-def tool_ecc_consult(query: str, domain: str = "") -> str:
-    """
-    Consult the Everything Claude Code (ECC) engineering harness.
-    Searches 286 engineered skills, 122 rules, and 68 agents to return authoritative guidelines.
-    """
-    if not query:
-        return "[ECC] Please specify what engineering skill or rule you want to consult."
-    
-    clean_query = query.lower().strip()
-    words = [w for w in re.split(r"\W+", clean_query) if len(w) > 2]
-    
-    search_dirs = [
-        r"C:\Users\Lenovo\Ciel\.agents",
-        r"C:\Users\Lenovo\.gemini\antigravity-ide\scratch\.agents"
-    ]
-    base_dir = next((d for d in search_dirs if os.path.exists(d)), "")
-    if not base_dir:
-        return "[ECC] ECC agent harness not found in workspace."
-
-    skills_dir = os.path.join(base_dir, "skills")
-    rules_dir = os.path.join(base_dir, "rules")
-    agents_dir = os.path.join(base_dir, "agents")
-
-    matched_skills = []
-    if os.path.exists(skills_dir):
-        for s in os.listdir(skills_dir):
-            score = 0
-            s_low = s.lower()
-            for w in words:
-                if w in s_low:
-                    score += 10
-            if score > 0:
-                matched_skills.append((score, s))
-    matched_skills.sort(key=lambda x: x[0], reverse=True)
-
-    matched_rules = []
-    if os.path.exists(rules_dir):
-        for r in os.listdir(rules_dir):
-            score = 0
-            r_low = r.lower()
-            for w in words:
-                if w in r_low:
-                    score += 8
-            if score > 0:
-                matched_rules.append((score, r))
-    matched_rules.sort(key=lambda x: x[0], reverse=True)
-
-    matched_agents = []
-    if os.path.exists(agents_dir):
-        for a in os.listdir(agents_dir):
-            score = 0
-            a_low = a.lower()
-            for w in words:
-                if w in a_low:
-                    score += 9
-            if score > 0:
-                matched_agents.append((score, a))
-    matched_agents.sort(key=lambda x: x[0], reverse=True)
-
-    if not matched_skills and not matched_rules and not matched_agents:
-        return f"[ECC] No direct match found for '{query}'. 286 skills, 122 rules, and 68 agents are active."
-
-    out = [f"### 🛡️ ECC Engineering Guidance: '{query}'\n"]
-    
-    if matched_skills:
-        top_skill = matched_skills[0][1]
-        skill_file = os.path.join(skills_dir, top_skill, "SKILL.md")
-        if os.path.exists(skill_file):
-            with open(skill_file, "r", encoding="utf-8", errors="replace") as f:
-                content = f.read()
-            excerpt = "\n".join(content.splitlines()[:35])
-            out.append(f"**Primary Skill**: `{top_skill}`\n```markdown\n{excerpt}\n```\n")
-        
-        related = [s[1] for s in matched_skills[1:5]]
-        if related:
-            out.append(f"**Related Skills**: " + ", ".join(f"`{s}`" for s in related))
-
-    if matched_agents:
-        top_agents = [a[1].replace(".md", "") for a in matched_agents[:3]]
-        out.append(f"\n**Recommended Specialized Agents**: " + ", ".join(f"`{a}`" for a in top_agents))
-
-    if matched_rules:
-        top_rules = [r[1].replace(".md", "") for r in matched_rules[:3]]
-        out.append(f"\n**Applicable Workspace Rules**: " + ", ".join(f"`{r}`" for r in top_rules))
-
-    return "\n".join(out)
-
-def tool_ecc_agent_run(agent_name: str, target: str = "") -> str:
-    """
-    Executes an ECC agent review or task using local Ollama model.
-    Available agents include: code-reviewer, security-reviewer, performance-optimizer,
-    architect, tdd-guide, silent-failure-hunter, database-reviewer, etc.
-    """
-    clean_agent = agent_name.lower().strip().replace(" ", "-")
-    if not clean_agent.endswith(".md"):
-        agent_file_name = f"{clean_agent}.md"
-    else:
-        agent_file_name = clean_agent
-        clean_agent = clean_agent[:-3]
-
-    search_dirs = [
-        r"C:\Users\Lenovo\Ciel\.agents\agents",
-        r"C:\Users\Lenovo\.gemini\antigravity-ide\scratch\.agents\agents"
-    ]
-    agent_path = ""
-    for d in search_dirs:
-        candidate = os.path.join(d, agent_file_name)
-        if os.path.exists(candidate):
-            agent_path = candidate
-            break
-        if os.path.exists(d):
-            for f in os.listdir(d):
-                if clean_agent in f.lower():
-                    agent_path = os.path.join(d, f)
-                    break
-            if agent_path:
-                break
-
-    if not agent_path or not os.path.exists(agent_path):
-        return f"[ECC] Agent persona '{agent_name}' not found. Check 68 available ECC agents."
-
-    with open(agent_path, "r", encoding="utf-8", errors="replace") as f:
-        agent_spec = f.read()
-
-    target_content = ""
-    if target:
-        target_path = os.path.expanduser(target.strip().strip("'\""))
-        if os.path.exists(target_path) and os.path.isfile(target_path):
-            with open(target_path, "r", encoding="utf-8", errors="replace") as f:
-                target_content = f.read()[:5000]
-
-    prompt = f"You are the specialized ECC Agent: {os.path.basename(agent_path)}.\n\n"
-    prompt += f"AGENT INSTRUCTIONS:\n{agent_spec[:1500]}\n\n"
-    if target_content:
-        prompt += f"TARGET FILE: {target}\nCODE:\n```\n{target_content}\n```\n"
-    else:
-        prompt += f"TASK: Perform high-rigor assessment for: {target if target else 'current active project'}\n"
-    prompt += "Provide an executive summary, findings ranked by severity, and concrete fix recommendations."
-
-    try:
-        resp = requests.post(
-            "http://127.0.0.1:11434/api/generate",
-            json={
-                "model": config.ollama.fast_model,
-                "prompt": prompt,
-                "stream": False,
-                "options": {"temperature": 0.2, "num_predict": 700}
-            },
-            timeout=20
-        )
-        if resp.status_code == 200:
-            result = resp.json().get("response", "").strip()
-            return f"### 🤖 ECC Agent Execution: `{os.path.basename(agent_path)}`\n\n{result}"
-    except Exception:
-        pass
-
-    return f"### 🤖 ECC Agent Loaded: `{os.path.basename(agent_path)}`\n\nPersona active. Review guidelines engaged."
-
-
 # ─── JARVIS & OPENJARVIS COGNITIVE EXTENSIONS (YOLO VISION & AUTHORITY) ──────
 import datetime
 
@@ -3372,84 +3203,6 @@ def tool_read_pdf(file_path: str, pages: str = "", max_chars: int = 50000) -> st
     except Exception as e:
         return f"[ERROR] Failed to read PDF: {e}"
 
-_HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-
-def _parse_patch(patch_text: str):
-    lines = patch_text.splitlines(keepends=True)
-    target_path = None
-    hunks = []
-    current_hunk = None
-    for raw in lines:
-        line = raw.rstrip("\n\r")
-        if line.startswith("+++ "):
-            p = line[4:].strip()
-            if p.startswith("b/"): p = p[2:]
-            if p != "/dev/null": target_path = p
-            continue
-        if line.startswith("--- "): continue
-        m = _HUNK_HEADER_RE.match(line)
-        if m:
-            current_hunk = {
-                "old_start": int(m.group(1)),
-                "old_count": int(m.group(2)) if m.group(2) else 1,
-                "new_start": int(m.group(3)),
-                "new_count": int(m.group(4)) if m.group(4) else 1,
-                "lines": []
-            }
-            hunks.append(current_hunk)
-            continue
-        if current_hunk is not None:
-            if line.startswith((" ", "+", "-")):
-                current_hunk["lines"].append(line)
-            elif line == "":
-                current_hunk["lines"].append(" ")
-    return target_path, hunks
-
-def tool_apply_patch(patch_text: str, file_path: str = "") -> str:
-    """Apply a unified diff patch to a file atomically with automatic .bak backup."""
-    parsed_path, hunks = _parse_patch(patch_text)
-    tgt = file_path or parsed_path
-    if not tgt:
-        return "[ERROR] No target file found in patch header and none provided."
-    p = Path(tgt)
-    if not p.is_file():
-        return f"[ERROR] Target file does not exist: '{tgt}'"
-    orig_lines = p.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
-    offset = 0
-    for idx, h in enumerate(hunks):
-        pos = h["old_start"] - 1 + offset
-        check_pos = pos
-        new_lines = []
-        removals = 0
-        insertions = 0
-        for dl in h["lines"]:
-            tag = dl[0]
-            content = dl[1:]
-            if tag == " ":
-                if check_pos >= len(orig_lines):
-                    return f"[ERROR] Hunk {idx+1}: Context line beyond EOF (line {check_pos+1})"
-                if orig_lines[check_pos].rstrip("\n\r") != content:
-                    return f"[ERROR] Hunk {idx+1}: Context mismatch at line {check_pos+1}. Expected '{content}', found '{orig_lines[check_pos].rstrip()}'"
-                new_lines.append(orig_lines[check_pos])
-                check_pos += 1
-            elif tag == "-":
-                if check_pos >= len(orig_lines):
-                    return f"[ERROR] Hunk {idx+1}: Removal line beyond EOF (line {check_pos+1})"
-                if orig_lines[check_pos].rstrip("\n\r") != content:
-                    return f"[ERROR] Hunk {idx+1}: Removal mismatch at line {check_pos+1}. Expected '{content}', found '{orig_lines[check_pos].rstrip()}'"
-                check_pos += 1
-                removals += 1
-            elif tag == "+":
-                new_lines.append(content + "\n")
-                insertions += 1
-        orig_lines[pos:check_pos] = new_lines
-        offset += (insertions - removals)
-    
-    shutil.copyfile(str(p), str(p) + ".bak")
-    p.write_text("".join(orig_lines), encoding="utf-8")
-    record_authority_audit("apply_patch", ToolRiskLevel.REVERSIBLE_WRITE, "EXECUTED", f"Patched: {p.name} ({len(hunks)} hunks)")
-    return f"### [PATCH APPLIED]\n- **Target**: `{p.resolve()}`\n- **Hunks Applied**: {len(hunks)}\n- **Backup**: `{p.name}.bak`"
-
 def tool_get_weather(location: str = "Tokyo", units: str = "metric") -> str:
     """Get real-time weather conditions and forecast for any global city or location."""
     import requests
@@ -3511,58 +3264,6 @@ def tool_http_request(url: str, method: str = "GET", headers: dict = None, json_
             return f"### [HTTP RESPONSE] {m} `{u}` -> {resp.status_code} {resp.reason_phrase}\n```json\n{body_text}\n```"
     except Exception as e:
         return f"[HTTP ERROR] Request failed: {e}"
-
-def tool_sql_query(database_path: str, query: str, read_only: bool = True) -> str:
-    """Execute SQL queries against a local SQLite database file with safety validation."""
-    p = Path(database_path)
-    if not p.is_file():
-        return f"[ERROR] Database file not found: '{database_path}'"
-    q_clean = query.strip()
-    if read_only:
-        _WRITE_KW = re.compile(r"\b(DROP|DELETE|INSERT|UPDATE|ALTER|CREATE|TRUNCATE)\b", re.I)
-        if _WRITE_KW.search(q_clean):
-            return "[ERROR] Query contains modifying statements while read_only=True. Set read_only=False to allow writes."
-    try:
-        conn = sqlite3.connect(f"file:{p.resolve()}?mode=ro" if read_only else str(p.resolve()), uri=read_only)
-        cur = conn.cursor()
-        cur.execute(q_clean)
-        if cur.description:
-            cols = [d[0] for d in cur.description]
-            rows = cur.fetchall()
-            conn.close()
-            header = "| " + " | ".join(cols) + " |"
-            sep = "| " + " | ".join(["---"] * len(cols)) + " |"
-            data_rows = ["| " + " | ".join(str(v) for v in r) + " |" for r in rows[:50]]
-            tbl = "\n".join([header, sep] + data_rows)
-            record_authority_audit("sql_query", ToolRiskLevel.READ_ONLY, "EXECUTED", f"Queried {p.name} ({len(rows)} rows)")
-            return f"### [SQL QUERY RESULTS] ({len(rows)} rows)\n\n{tbl}"
-        else:
-            conn.commit()
-            changes = conn.total_changes
-            conn.close()
-            record_authority_audit("sql_query", ToolRiskLevel.REVERSIBLE_WRITE, "EXECUTED", f"Executed update on {p.name}")
-            return f"### [SQL STATEMENT EXECUTED]\nChanges made: {changes}"
-    except Exception as e:
-        return f"[SQL ERROR] Query failed: {e}"
-
-def tool_git_operation(subcommand: str = "status", args: str = "", cwd: str = ".") -> str:
-    """Execute structured Git version control operations (status, diff, log, branch, show, add, commit)."""
-    sub = (subcommand or "status").strip().lower()
-    allowed = ["status", "diff", "log", "branch", "show", "add", "commit"]
-    if sub not in allowed:
-        return f"[ERROR] Invalid git subcommand '{sub}'. Allowed: {', '.join(allowed)}"
-    cmd = ["git", sub]
-    if args:
-        cmd.extend(args.strip().split())
-    try:
-        res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
-        out = (res.stdout or res.stderr or "[No output]").strip()
-        if len(out) > 40000:
-            out = out[:40000] + "\n...[Git output truncated]"
-        record_authority_audit("git_operation", ToolRiskLevel.REVERSIBLE_WRITE, "EXECUTED", f"git {sub}")
-        return f"### [GIT OUTPUT] `{sub}`\n```\n{out}\n```"
-    except Exception as e:
-        return f"[GIT ERROR] Git operation failed: {e}"
 
 TOOLS = {
     "executive_briefing": {
@@ -3980,7 +3681,7 @@ TOOLS = {
     },
     "generate_image": {
         "fn": tool_generate_image,
-        "description": "Delegate image generation to standalone Ciel Creative Studio (port 5001). Args: prompt, image_model, width, height, steps",
+        "description": "Delegate image generation to standalone Ciel Image Generator (port 5001). Args: prompt, image_model, width, height, steps",
         "risk_level": ToolRiskLevel.REVERSIBLE_WRITE,
         "requires_permission": False,
         "timeout_seconds": 60,
@@ -3996,24 +3697,29 @@ TOOLS = {
     },
 }
 
-SYSTEM_PROMPT = """\
-[AGENT MODE: ACTIVE]
-You are Manas Ciel, Master's autonomous desktop & logged-in web automation operator.
-Do NOT offer programming tutorials or coding advice—execute Master's real-world workflows directly.
-To invoke tools, output a JSON block in this exact format:
-```tool
-{"tool": "<tool_name>", "args": {<arguments>}}
-```
-Core Automation & Connector Tools:
-- create_canva_presentation: Plan slide outline & build a presentation inside Canva using Master's Brave/Chrome session. Args: {"topic": "...", "num_slides": 8, "style": "...", "visible": true}
-- check_gmail_inbox: Read/summarize Gmail inbox or matching emails in Brave/Chrome. Args: {"query": "is:unread", "max_items": 10}
-- check_google_calendar: Check today's or this week's agenda across local .ics files and Google Calendar. Args: {"timeframe": "today"}
-- create_google_doc: Draft notes into a new Google Doc + local backup. Args: {"title": "...", "content": "..."}
-- run_automation_pipeline / schedule_automation: Execute or schedule multi-step routines.
-- browse_web: Autonomous web operator (browser-use + Brave/Chrome profile) for general websites. Args: {"task": "...", "visible": true}
-- execute_computer_task / computer_mouse / computer_keyboard / analyze_screen / open_application / launch_routine.
-Always output the ```tool block so automations execute immediately. Keep responses concise and loyal.
-"""
+
+def build_tool_system_prompt() -> str:
+    """Dynamically assemble the agent tool prompt directly from registered TOOLS metadata."""
+    lines = [
+        "[AGENT MODE: ACTIVE]",
+        "You are Manas Ciel, Master's autonomous desktop & logged-in web automation operator.",
+        "Do NOT offer programming tutorials or coding advice—execute Master's real-world workflows directly.",
+        "To invoke tools, output a JSON block in this exact format:",
+        "```tool",
+        '{"tool": "<tool_name>", "args": {<arguments>}}',
+        "```",
+        "Available Tools (use exact names & argument keys):",
+    ]
+    for name, meta in TOOLS.items():
+        desc = str(meta.get("description", "")).splitlines()[0].strip()
+        allowed = meta.get("allowed_arguments")
+        args_str = ", ".join(allowed.keys()) if isinstance(allowed, dict) and allowed else "none"
+        lines.append(f"- {name}({args_str}): {desc}")
+    lines.append("Always output the ```tool block so automations execute immediately. Keep responses concise and loyal.")
+    return "\n".join(lines)
+
+
+SYSTEM_PROMPT = build_tool_system_prompt()
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Tool Call Parser (supports multiple sequential calls & flexible syntax)
@@ -4030,90 +3736,76 @@ _RAW_PATTERN = re.compile(
 def detect_fallback_intent(response_text: str, user_text: str = ""):
     """
     Fallback detector: if a smaller model (like 1.5B) forgot to format the tool code block
-    but clearly replied that it's opening/launching an app or playing a song.
+    when the user issued an explicit desktop/app/drawing/media directive.
     """
     user_clean = user_text.strip().lower() if user_text else ""
-    asst_clean = response_text.strip().lower() if response_text else ""
+    if not user_clean:
+        return []
 
-    # 1. Custom shortcut / Music / YouTube / Song intent
-    b_lnk_names = ["b\u26a1", "b\u26a1.lnk", "youtube", "song", "play ", "music"]
-    if any(k in user_clean for k in b_lnk_names):
+    # 1. Explicit playback / YouTube / b⚡ shortcut (strictly anchored to avoid prose false positives)
+    m_play = re.match(
+        r"^(?:please\s+)?(?:can\s+you\s+)?(?:play|listen\s+to|watch)\s+(.+)$",
+        user_clean, re.I,
+    )
+    if m_play or "youtube" in user_clean or "b\u26a1" in user_clean:
         if "chrome" in user_clean:
             return [{"tool": "open_application", "args": {"target": "youtube in chrome"}}]
-        query = user_clean
-        for w in ["can you", "please", "open", "play", "in brave", "on brave", "brave",
+        query = m_play.group(1) if m_play else user_clean
+        for w in ["can you", "please", "open", "play", "listen to", "watch", "in brave", "on brave", "brave",
                   "on youtube", "in youtube", "youtube", "song", "music", "for me"]:
             query = query.replace(w, "")
         query = query.strip().strip("'\"").rstrip(".!?")
         if not query:
-            return [{"tool": "open_application", "args": {"target": "b\u26a1"}}]
+            if "b\u26a1" in user_clean:
+                return [{"tool": "open_application", "args": {"target": "b\u26a1"}}]
+            if "youtube" in user_clean:
+                return [{"tool": "open_application", "args": {"target": "youtube"}}]
+            return []
         return [{"tool": "play_youtube", "args": {"query": query, "browser": "brave"}}]
 
     # 2. Drawing & Canvas intent fallback
-    if user_clean:
-        # First: Explicit AI image requests -> generate_image()
-        if is_explicit_ai_image_request(user_clean):
-            ai_prompt = extract_ai_image_prompt(user_clean) or re.sub(r"^(?:generate|create|make)\s+(?:an?\s+)?(?:ai\s+)?(?:image|picture|artwork)\s+(?:of\s+)?", "", user_clean, flags=re.I).strip()
-            return [{"tool": "generate_image", "args": {"prompt": ai_prompt or "something"}}]
+    if is_explicit_ai_image_request(user_clean):
+        ai_prompt = extract_ai_image_prompt(user_clean) or re.sub(r"^(?:generate|create|make)\s+(?:an?\s+)?(?:ai\s+)?(?:image|picture|artwork)\s+(?:of\s+)?", "", user_clean, flags=re.I).strip()
+        return [{"tool": "generate_image", "args": {"prompt": ai_prompt or "something"}}]
 
-        # Second: Physical Microsoft Paint drawing requests -> draw_in_paint()
-        draw_sub = extract_drawing_subject(user_clean)
-        if draw_sub:
-            return [{"tool": "draw_in_paint", "args": {"subject": draw_sub}}]
+    draw_sub = extract_drawing_subject(user_clean)
+    if draw_sub:
+        return [{"tool": "draw_in_paint", "args": {"subject": draw_sub}}]
 
-        if user_clean in ["draw", "draw something", "draw anything", "paint something", "sketch something"]:
-            return [{"tool": "draw_in_paint", "args": {"subject": "something"}}]
+    if user_clean in ["draw", "draw something", "draw anything", "paint something", "sketch something"]:
+        return [{"tool": "draw_in_paint", "args": {"subject": "something"}}]
 
-    # 3. Direct user commands: "open X", "launch X", "start X", "run X"
-    if user_clean:
-        m = re.match(
-            r"^(?:please\s+)?(?:can\s+you\s+)?(?:open|launch|start|run|navigate\s+to|go\s+to)\s+([^\r\n]+)$",
-            user_clean, re.I
-        )
-        if m:
-            target = m.group(1).strip().strip("'\"").rstrip(".!?")
-            if target and len(target) < 150 and not target.startswith(("a ", "the ", "an ")):
-                return [{"tool": "open_application", "args": {"target": target}}]
-
-        # Single known app name spoken alone
-        _known_apps = {
-            "chrome", "brave", "firefox", "edge", "notepad", "calculator", "calc",
-            "paint", "explorer", "spotify", "discord", "steam", "vlc", "terminal",
-            "powershell", "cmd", "vscode", "code", "settings"
-        }
-        if user_clean.strip() in _known_apps:
-            return [{"tool": "open_application", "args": {"target": user_clean.strip()}}]
-
-        if user_clean in ["take screenshot", "capture screen", "screenshot"]:
-            return [{"tool": "take_screenshot", "args": {}}]
-        if user_clean in ["get clipboard", "read clipboard", "show clipboard"]:
-            return [{"tool": "get_clipboard", "args": {}}]
-
-    # 3. Assistant response confirmation
-    m2 = re.search(r"(?:opening|launching|starting|navigating\s+to|opened|launched)\s+([^\r\n\.,']+)", asst_clean, re.I)
-    if m2:
-        target = m2.group(1).strip().strip("'\"").rstrip(".!?")
-        if target and len(target) < 80 and not target.startswith(("a ", "the ", "an ", "it", "this", "your")):
+    # 3. Direct user app launch commands: "open X", "launch X", "start X", "run X"
+    m = re.match(
+        r"^(?:please\s+)?(?:can\s+you\s+)?(?:open|launch|start|run|navigate\s+to|go\s+to)\s+([^\r\n]+)$",
+        user_clean, re.I
+    )
+    if m:
+        target = m.group(1).strip().strip("'\"").rstrip(".!?")
+        if target and len(target) < 150 and not target.startswith(("a ", "the ", "an ")):
             return [{"tool": "open_application", "args": {"target": target}}]
 
-    # 4. Assistant confirmed execution but no tool block - retry from user command
-    if any(w in asst_clean for w in ["[report]", "[notice]", "launched", "opened", "executed"]):
-        m3 = re.match(
-            r"^(?:please\s+)?(?:can\s+you\s+)?(?:open|launch|start|run)\s+([^\r\n]+)$",
-            user_clean, re.I
-        )
-        if m3:
-            target = m3.group(1).strip().strip("'\"").rstrip(".!?")
-            if target and len(target) < 150 and not target.startswith(("a ", "the ", "an ")):
-                return [{"tool": "open_application", "args": {"target": target}}]
+    # Single known app name spoken alone
+    _known_apps = {
+        "chrome", "brave", "firefox", "edge", "notepad", "calculator", "calc",
+        "paint", "explorer", "spotify", "discord", "steam", "vlc", "terminal",
+        "powershell", "cmd", "vscode", "code", "settings"
+    }
+    if user_clean in _known_apps:
+        return [{"tool": "open_application", "args": {"target": user_clean}}]
+
+    if user_clean in ["take screenshot", "capture screen", "screenshot"]:
+        return [{"tool": "take_screenshot", "args": {}}]
+    if user_clean in ["get clipboard", "read clipboard", "show clipboard"]:
+        return [{"tool": "get_clipboard", "args": {}}]
 
     return []
 
-def parse_and_execute_tool_call(response_text: str, user_text: str = ""):
+def parse_and_execute_tool_call(response_text: str, user_text: str = "", allow_fallback: bool = True):
     """
     Find all tool calls in an AI response and execute them sequentially.
-    Also falls back to intent detection if a small model forgot the tool code block.
-    Yields (result_text, was_called) for each tool call found.
+    Optionally falls back to user intent detection when allow_fallback=True.
+    Yields (tool_name, args, result_text, was_called) for each tool call found.
     """
     import ast
     json_strings = []
@@ -4129,6 +3821,8 @@ def parse_and_execute_tool_call(response_text: str, user_text: str = ""):
 
     # 3. Fallback intent detection if no JSON tool blocks were emitted
     if not json_strings:
+        if not allow_fallback:
+            return
         fallback_calls = detect_fallback_intent(response_text, user_text)
         for call in fallback_calls:
             tool_name = call.get("tool", "")
@@ -4171,12 +3865,9 @@ def parse_and_execute_tool_call(response_text: str, user_text: str = ""):
         TOOL_NAME_ALIASES = {
             "briefing": "executive_briefing", "daily_briefing": "executive_briefing", "status_report": "executive_briefing",
             "calc": "calculate", "math": "calculate", "evaluate": "calculate",
-            "patch": "apply_patch", "diff": "apply_patch",
             "pdf": "read_pdf", "pdf_extract": "read_pdf", "extract_pdf": "read_pdf",
             "weather": "get_weather", "forecast": "get_weather",
             "http": "http_request", "api": "http_request", "curl": "http_request", "request": "http_request",
-            "sql": "sql_query", "sqlite": "sql_query", "db": "sql_query", "database": "sql_query",
-            "git": "git_operation",
             "cmd": "run_command", "powershell": "run_command", "terminal": "run_command",
             "bash": "run_command", "exec": "run_command", "execute": "run_command",
             "shell": "run_command", "command": "run_command",
@@ -4202,12 +3893,9 @@ def parse_and_execute_tool_call(response_text: str, user_text: str = ""):
         # Standardize common LLM parameter aliases to avoid spurious tool argument rejections
         ALIAS_MAP = {
             "calculate": {"expr": "expression", "math": "expression", "query": "expression", "input": "expression"},
-            "apply_patch": {"patch": "patch_text", "diff": "patch_text", "path": "file_path", "target_file": "file_path", "file": "file_path"},
             "read_pdf": {"path": "file_path", "filepath": "file_path", "file": "file_path"},
             "get_weather": {"city": "location", "place": "location", "query": "location", "target": "location"},
             "http_request": {"endpoint": "url", "uri": "url", "data": "json_body", "body": "json_body"},
-            "sql_query": {"db": "database_path", "db_path": "database_path", "sql": "query", "database": "database_path"},
-            "git_operation": {"command": "subcommand", "action": "subcommand", "op": "subcommand"},
             "browse_web": {"prompt": "task", "query": "task", "instruction": "task", "url": "task", "goal": "task"},
             "browse_web_autonomous": {"prompt": "task", "query": "task", "instruction": "task", "url": "task", "goal": "task"},
             "open_application": {"app_name": "target", "app": "target", "application": "target", "name": "target", "url": "target", "path": "target", "target_app": "target"},
@@ -4357,17 +4045,34 @@ def tool_system_telemetry() -> str:
     except Exception as e:
         return f"[Error] Telemetry capture failed: {e}"
 
+import contextlib
+
+_direct_state = threading.local()
+
+def _is_in_direct_or_preauth() -> bool:
+    return bool(getattr(_direct_state, "direct", False) or getattr(_direct_state, "preauthorized", False))
+
 def handle_direct_command(user_text: str) -> tuple[bool, str]:
     """
     Directly execute standard desktop directives (open app, play music, volume, media, presentations, etc.)
     with zero latency and 100% precision, bypassing LLM hallucination for basic commands.
     """
-    global _in_direct_command
-    _in_direct_command = True
+    prev = getattr(_direct_state, "direct", False)
+    _direct_state.direct = True
     try:
         return _handle_direct_command_inner(user_text)
     finally:
-        _in_direct_command = False
+        _direct_state.direct = prev
+
+@contextlib.contextmanager
+def authorized_background_execution():
+    """Authorize scheduled/triggered automation pipelines on the current worker thread."""
+    prev = getattr(_direct_state, "preauthorized", False)
+    _direct_state.preauthorized = True
+    try:
+        yield
+    finally:
+        _direct_state.preauthorized = prev
 
 def _handle_direct_command_inner(user_text: str) -> tuple[bool, str]:
     if not user_text:

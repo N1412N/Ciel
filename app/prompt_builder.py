@@ -224,8 +224,7 @@ def build_system_prompt(
         f"- Style: {STYLE_DIRECTIVES.get(style, STYLE_DIRECTIVES['concise'])} "
         "Avoid robotic filler like 'Certainly!' or 'I would be happy to'.\n"
         f"- Workstation Preferences: Default browser is '{profile.get('preferred_browser', 'brave')}'; "
-        f"preferred code editor is '{profile.get('preferred_editor', 'vscode')}'. "
-        "Focus Mode opens shortcuts \"b❄️.lnk\" and \"b⚡.lnk\"; music/YouTube defaults to Master's Brave shortcut.\n"
+        "music/YouTube defaults to Master's Brave shortcut.\n"
         "- Execution: Perform actions directly using available tools rather than explaining manual steps."
     )
     if voice_mode:

@@ -89,80 +89,83 @@ def run_automation_pipeline(
     outputs: List[Dict[str, str]] = []
     total = len(steps)
 
-    for idx, raw_step in enumerate(steps):
-        if task_ctx and getattr(task_ctx, "cancel_event", None) and task_ctx.cancel_event.is_set():
-            raise RuntimeError("Automation pipeline cancelled by user.")
+    from agent_tools import authorized_background_execution
 
-        step = _render_template(raw_step, ctx_vars)
-        stype = str(step.get("type", "prompt")).strip().lower()
-        if task_ctx:
-            pct = int(10 + ((idx / max(total, 1)) * 80))
-            task_ctx.update_progress(pct, f"Running step {idx + 1}/{total}: {stype}...")
+    with authorized_background_execution():
+        for idx, raw_step in enumerate(steps):
+            if task_ctx and getattr(task_ctx, "cancel_event", None) and task_ctx.cancel_event.is_set():
+                raise RuntimeError("Automation pipeline cancelled by user.")
 
-        step_out = ""
-        if stype == "tool":
-            from agent_tools import parse_and_execute_tool_call
-            tool_name = str(step.get("tool", "")).strip()
-            tool_args = step.get("args") if isinstance(step.get("args"), dict) else {}
-            payload = json.dumps({"tool": tool_name, "args": tool_args})
-            res_list = list(parse_and_execute_tool_call(f"```tool\n{payload}\n```"))
-            step_out = res_list[0][2] if res_list else f"[ERROR] Tool '{tool_name}' produced no output."
-        elif stype == "canva":
-            from browser_agent import run_canva_presentation_task
-            c_res = run_canva_presentation_task(
-                topic=step.get("topic") or ctx_vars["topic"],
-                num_slides=int(step.get("num_slides") or 8),
-                style=str(step.get("style") or ""),
-                visible=bool(step.get("visible", True)),
-            )
-            if c_res.get("status") == "error":
-                raise RuntimeError(c_res.get("message", "Canva step failed"))
-            step_out = str(c_res.get("result", "Canva workflow completed."))
-        elif stype == "gmail":
-            from personal_connectors import check_gmail_inbox
-            step_out = check_gmail_inbox(
-                query=str(step.get("query", "is:unread")),
-                max_items=int(step.get("max_items") or 10),
-                visible=bool(step.get("visible", True)),
-            )
-        elif stype == "calendar":
-            from personal_connectors import check_google_calendar
-            step_out = check_google_calendar(
-                timeframe=str(step.get("timeframe", "today")),
-                visible=bool(step.get("visible", True)),
-                offline_only=bool(step.get("offline_only", False)),
-            )
-        elif stype == "gdoc":
-            from personal_connectors import create_google_doc_from_notes
-            step_out = create_google_doc_from_notes(
-                title=str(step.get("title") or ctx_vars["topic"]),
-                content=str(step.get("content") or ctx_vars["prev"]),
-                visible=bool(step.get("visible", True)),
-            )
-        elif stype == "notify":
-            n_title = str(step.get("title") or workflow.get("name") or "Manas Ciel")
-            n_msg = str(step.get("message") or ctx_vars["prev"] or "Workflow finished.")
-            sent = send_desktop_notification(n_title, n_msg)
-            step_out = f"[NOTIFY {'SENT' if sent else 'SKIPPED'}] {n_title}: {n_msg}"
-        else:
-            # Prompt step: try direct commands first, then custom executor or local fallback
-            prompt_text = str(step.get("prompt") or "").strip()
-            from agent_tools import handle_direct_command
-            handled, direct_res = handle_direct_command(prompt_text)
-            if handled:
-                step_out = direct_res
-            elif prompt_executor is not None:
-                step_out = str(prompt_executor(prompt_text))
+            step = _render_template(raw_step, ctx_vars)
+            stype = str(step.get("type", "prompt")).strip().lower()
+            if task_ctx:
+                pct = int(10 + ((idx / max(total, 1)) * 80))
+                task_ctx.update_progress(pct, f"Running step {idx + 1}/{total}: {stype}...")
+
+            step_out = ""
+            if stype == "tool":
+                from agent_tools import parse_and_execute_tool_call
+                tool_name = str(step.get("tool", "")).strip()
+                tool_args = step.get("args") if isinstance(step.get("args"), dict) else {}
+                payload = json.dumps({"tool": tool_name, "args": tool_args})
+                res_list = list(parse_and_execute_tool_call(f"```tool\n{payload}\n```"))
+                step_out = res_list[0][2] if res_list else f"[ERROR] Tool '{tool_name}' produced no output."
+            elif stype == "canva":
+                from browser_agent import run_canva_presentation_task
+                c_res = run_canva_presentation_task(
+                    topic=step.get("topic") or ctx_vars["topic"],
+                    num_slides=int(step.get("num_slides") or 8),
+                    style=str(step.get("style") or ""),
+                    visible=bool(step.get("visible", True)),
+                )
+                if c_res.get("status") == "error":
+                    raise RuntimeError(c_res.get("message", "Canva step failed"))
+                step_out = str(c_res.get("result", "Canva workflow completed."))
+            elif stype == "gmail":
+                from personal_connectors import check_gmail_inbox
+                step_out = check_gmail_inbox(
+                    query=str(step.get("query", "is:unread")),
+                    max_items=int(step.get("max_items") or 10),
+                    visible=bool(step.get("visible", True)),
+                )
+            elif stype == "calendar":
+                from personal_connectors import check_google_calendar
+                step_out = check_google_calendar(
+                    timeframe=str(step.get("timeframe", "today")),
+                    visible=bool(step.get("visible", True)),
+                    offline_only=bool(step.get("offline_only", False)),
+                )
+            elif stype == "gdoc":
+                from personal_connectors import create_google_doc_from_notes
+                step_out = create_google_doc_from_notes(
+                    title=str(step.get("title") or ctx_vars["topic"]),
+                    content=str(step.get("content") or ctx_vars["prev"]),
+                    visible=bool(step.get("visible", True)),
+                )
+            elif stype == "notify":
+                n_title = str(step.get("title") or workflow.get("name") or "Manas Ciel")
+                n_msg = str(step.get("message") or ctx_vars["prev"] or "Workflow finished.")
+                sent = send_desktop_notification(n_title, n_msg)
+                step_out = f"[NOTIFY {'SENT' if sent else 'SKIPPED'}] {n_title}: {n_msg}"
             else:
-                from browser_agent import run_browser_task
-                if any(k in prompt_text.lower() for k in ("canva", "gmail", "calendar", "browser", "website")):
-                    b_res = run_browser_task(prompt_text, visible=True)
-                    step_out = str(b_res.get("result") or b_res.get("message") or "")
+                # Prompt step: try direct commands first, then custom executor or local fallback
+                prompt_text = str(step.get("prompt") or "").strip()
+                from agent_tools import handle_direct_command
+                handled, direct_res = handle_direct_command(prompt_text)
+                if handled:
+                    step_out = direct_res
+                elif prompt_executor is not None:
+                    step_out = str(prompt_executor(prompt_text))
                 else:
-                    step_out = f"[QUEUED PROMPT] {prompt_text}"
+                    from browser_agent import run_browser_task
+                    if any(k in prompt_text.lower() for k in ("canva", "gmail", "calendar", "browser", "website")):
+                        b_res = run_browser_task(prompt_text, visible=True)
+                        step_out = str(b_res.get("result") or b_res.get("message") or "")
+                    else:
+                        step_out = f"[QUEUED PROMPT] {prompt_text}"
 
-        ctx_vars["prev"] = step_out
-        outputs.append({"step": idx + 1, "type": stype, "output": step_out})
+            ctx_vars["prev"] = step_out
+            outputs.append({"step": idx + 1, "type": stype, "output": step_out})
 
     if task_ctx:
         task_ctx.update_progress(100, f"Completed {total}-step automation '{workflow.get('name', 'Workflow')}'.")
