@@ -634,8 +634,8 @@ def tool_generate_image(prompt: str, image_model: str = "counterfeit-v3", width:
             data = res.json()
     except Exception:
         return (
-            f"[ERROR] Ciel Creative Studio is not running at {studio_url}. "
-            "Launch C:\\Users\\Lenovo\\CielStudio\\start_studio.bat for 3D and image generation."
+            f"[ERROR] Ciel Image Generator is not running at {studio_url}. "
+            "Launch C:\\Users\\Lenovo\\CielImage\\start_image_app.bat for AI image generation."
         )
 
     if data and data.get("status") == "success":

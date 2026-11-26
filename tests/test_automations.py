@@ -131,12 +131,12 @@ class AutomationWorkflowTests(unittest.TestCase):
     def test_hybrid_canva_outline_and_login_preflight(self):
         with patch("requests.post", side_effect=OSError("offline")):
             outline = browser_agent.generate_canva_outline("Clean Tech", num_slides=4, style="minimal")
-        self.assertEqual(len(outline["slides"]), 4)
-        self.assertIn("Clean Tech", outline["formatted"])
+            self.assertEqual(len(outline["slides"]), 4)
+            self.assertIn("Clean Tech", outline["formatted"])
 
-        out_resp = self.client.post("/api/canva/outline", json={"topic": "Green Grid", "num_slides": 4})
-        self.assertEqual(out_resp.status_code, 200)
-        self.assertEqual(len(out_resp.get_json()["outline"]["slides"]), 4)
+            out_resp = self.client.post("/api/canva/outline", json={"topic": "Green Grid", "num_slides": 4})
+            self.assertEqual(out_resp.status_code, 200)
+            self.assertEqual(len(out_resp.get_json()["outline"]["slides"]), 4)
 
         with patch("requests.post", side_effect=OSError("offline")), patch.object(
             browser_agent, "_playwright_canva_preflight", return_value={"ok": False, "login_required": True, "url": "https://www.canva.com/login"}
@@ -209,8 +209,8 @@ class AutomationWorkflowTests(unittest.TestCase):
             "requests.post", side_effect=OSError("connection refused")
         ):
             out = agent_tools.tool_generate_image("cyberpunk skyline")
-        self.assertIn("Ciel Creative Studio is not running", out)
-        self.assertIn("CielStudio\\start_studio.bat", out)
+        self.assertIn("Ciel Image Generator is not running", out)
+        self.assertIn("CielImage\\start_image_app.bat", out)
 
 
 if __name__ == "__main__":
