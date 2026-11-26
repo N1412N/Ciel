@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 from config import config
 
 AUTOMATIONS_FILE = Path(config.paths.chats_dir) / "automations.json"
-_auto_lock = threading.Lock()
+_auto_lock = threading.RLock()
 
 DEFAULT_AUTOMATIONS: List[Dict[str, Any]] = [
     {

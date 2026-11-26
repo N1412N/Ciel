@@ -2036,7 +2036,7 @@ def api_automations():
             name=data.get("name", ""),
             prompt=data.get("prompt", ""),
             description=data.get("description", ""),
-            category=data.get("category", "custom"),
+            category=data.get("category", ""),
             steps=data.get("steps"),
         )
         return jsonify({"status": "success", "automation": entry})

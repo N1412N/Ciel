@@ -22,7 +22,7 @@ from config import config
 log = logging.getLogger("ciel.scheduler")
 
 SCHEDULES_FILE = Path(config.paths.chats_dir) / "schedules.json"
-_sched_lock = threading.Lock()
+_sched_lock = threading.RLock()
 
 
 def send_desktop_notification(title: str, message: str) -> bool:
