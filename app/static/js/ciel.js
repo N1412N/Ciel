@@ -95,14 +95,19 @@
         const topLabel = $('topbar-brain-label');
         if (topLabel) {
           const prov = cfg.active_provider || 'auto';
+          let labelText = 'Local Ollama';
           if (prov === 'groq' || (prov === 'auto' && cfg.has_groq)) {
-            topLabel.textContent = 'Groq 70B (300 t/s)';
+            labelText = 'Groq 70B';
           } else if (prov === 'gemini' || (prov === 'auto' && cfg.has_gemini)) {
-            topLabel.textContent = 'Gemini Flash';
+            const gm = (cfg.gemini_model || 'gemini-2.5-flash').replace('gemini-', 'Gemini ').replace('-flash', ' Flash').replace('-pro', ' Pro');
+            labelText = gm;
           } else if (prov === 'openai' || (prov === 'auto' && cfg.has_openai)) {
-            topLabel.textContent = 'OpenAI Core';
-          } else {
-            topLabel.textContent = 'Local Ollama';
+            labelText = cfg.openai_model || 'OpenAI Core';
+          }
+          topLabel.textContent = labelText;
+          const summaryEl = $('settings-brain-summary');
+          if (summaryEl) {
+            summaryEl.textContent = `Active Intelligence Core: ${labelText} (Fallback to Ollama: ${cfg.fallback_to_ollama !== false ? 'Enabled' : 'Disabled'}).`;
           }
         }
 
@@ -147,7 +152,7 @@
       groq_api_key: ($('brain-groq-key') ? $('brain-groq-key').value : '').trim(),
       groq_model: $('brain-groq-model') ? $('brain-groq-model').value : 'llama-3.3-70b-versatile',
       gemini_api_key: ($('brain-gemini-key') ? $('brain-gemini-key').value : '').trim(),
-      gemini_model: $('brain-gemini-model') ? $('brain-gemini-model').value : 'gemini-2.0-flash',
+      gemini_model: $('brain-gemini-model') ? $('brain-gemini-model').value : 'gemini-2.5-flash',
       openai_base_url: ($('brain-openai-base') ? $('brain-openai-base').value : 'https://api.openai.com/v1').trim(),
       openai_api_key: ($('brain-openai-key') ? $('brain-openai-key').value : '').trim(),
       openai_model: ($('brain-openai-model') ? $('brain-openai-model').value : 'gpt-4o-mini').trim(),
@@ -191,7 +196,7 @@
       model = $('brain-groq-model') ? $('brain-groq-model').value : 'llama-3.3-70b-versatile';
     } else if (activeBrainTab === 'gemini') {
       apiKey = ($('brain-gemini-key') ? $('brain-gemini-key').value : '').trim();
-      model = $('brain-gemini-model') ? $('brain-gemini-model').value : 'gemini-2.0-flash';
+      model = $('brain-gemini-model') ? $('brain-gemini-model').value : 'gemini-2.5-flash';
     } else if (activeBrainTab === 'openai') {
       apiKey = ($('brain-openai-key') ? $('brain-openai-key').value : '').trim();
       model = ($('brain-openai-model') ? $('brain-openai-model').value : '').trim();
@@ -514,10 +519,10 @@
     const toggleBtn = $('btn-toggle-mini-mode');
     if (toggleBtn) {
       if (state.isMiniMode) {
-        toggleBtn.innerHTML = `<i class="fas fa-expand-alt" style="color: var(--cyan);"></i><span>Full Studio</span>`;
+        toggleBtn.innerHTML = `<i class="fas fa-expand-alt"></i><span class="rail-label">Full Studio</span>`;
         toggleBtn.title = "Expand to Full Studio Workstation (Alt+M)";
       } else {
-        toggleBtn.innerHTML = `<i class="fas fa-compress-alt" style="color: var(--cyan);"></i><span>Mini Orb</span>`;
+        toggleBtn.innerHTML = `<i class="fas fa-compress-alt"></i><span class="rail-label">Mini Orb</span>`;
         toggleBtn.title = "Switch to Mini Floating Orb Companion (Alt+M)";
       }
     }
@@ -573,7 +578,7 @@
     if (bar) bar.style.display = 'none';
     const input = $('chat-input');
     if (input) {
-      input.placeholder = "Ask Ciel anything, execute commands, run tools, or write code...";
+      input.placeholder = "Message Ciel, or type / for quick commands... (Shift+Enter for newline)";
     }
   }
 
@@ -667,6 +672,39 @@
   }
 
   // ─── PERSISTENT LONG-TERM MEMORY SUITE (UNIFIED MODAL + VAULT VIEW) ───
+  function renderMemoryGrid(filterText = '') {
+    const grid = $('memory-grid');
+    if (!grid) return;
+    const q = (filterText || '').trim().toLowerCase();
+    const list = (state.memories || []).filter((item) => {
+      if (!q) return true;
+      const text = typeof item === 'string' ? item : (item.fact || item.text || '');
+      const cat = (item && item.category) ? item.category : '';
+      return text.toLowerCase().includes(q) || cat.toLowerCase().includes(q);
+    });
+    grid.innerHTML = '';
+    if (!list.length) {
+      grid.innerHTML = `<div class="text-muted" style="grid-column: 1/-1; padding: 40px; text-align: center;">${q ? 'No matching memories found.' : 'No stored memories yet.'}</div>`;
+      return;
+    }
+    list.forEach((item, idx) => {
+      const card = document.createElement('div');
+      card.className = 'memory-card';
+      const text = typeof item === 'string' ? item : (item.fact || item.text || JSON.stringify(item));
+      const cat = (item && item.category) ? item.category.toUpperCase() : 'GENERAL';
+      const id = item.id !== undefined ? item.id : idx;
+      card.innerHTML = `
+        <div class="memory-text">${escapeHtml(text)}</div>
+        <div class="memory-meta">
+          <span>[${escapeHtml(cat)}] Fact #${idx + 1}</span>
+          <button class="memory-del-btn" data-id="${id}"><i class="fas fa-trash-alt"></i></button>
+        </div>
+      `;
+      card.querySelector('.memory-del-btn').addEventListener('click', () => window.deleteMemoryFact(id));
+      grid.appendChild(card);
+    });
+  }
+
   async function loadMemories() {
     try {
       const res = await fetch('/api/memory');
@@ -679,31 +717,8 @@
       if (badge) badge.textContent = list.length;
 
       renderMemoriesList();
-
-      const grid = $('memory-grid');
-      if (grid) {
-        grid.innerHTML = '';
-        if (!list.length) {
-          grid.innerHTML = '<div class="text-muted" style="grid-column: 1/-1; padding: 40px; text-align: center;">No stored memories yet.</div>';
-        } else {
-          list.forEach((item, idx) => {
-            const card = document.createElement('div');
-            card.className = 'memory-card';
-            const text = typeof item === 'string' ? item : (item.fact || item.text || JSON.stringify(item));
-            const cat = (item && item.category) ? item.category.toUpperCase() : 'GENERAL';
-            const id = item.id !== undefined ? item.id : idx;
-            card.innerHTML = `
-              <div class="memory-text">${escapeHtml(text)}</div>
-              <div class="memory-meta">
-                <span>[${escapeHtml(cat)}] Fact #${idx + 1}</span>
-                <button class="memory-del-btn" data-id="${id}"><i class="fas fa-trash-alt"></i></button>
-              </div>
-            `;
-            card.querySelector('.memory-del-btn').addEventListener('click', () => window.deleteMemoryFact(id));
-            grid.appendChild(card);
-          });
-        }
-      }
+      const q = $('memory-search-input') ? $('memory-search-input').value : '';
+      renderMemoryGrid(q);
     } catch (e) {
       console.warn('[Memory] Load error:', e);
     }
@@ -859,6 +874,7 @@
     $('breadcrumb-title').textContent = info.title;
 
     // View specific hooks
+    if (viewName === 'chat') updateWelcomeHeroVisibility();
     if (viewName === 'tasks') loadTasks();
     if (viewName === 'automations') {
       loadAutomations();
@@ -866,7 +882,10 @@
       loadConnectorsStatus();
     }
     if (viewName === 'memory') loadMemories();
-    if (viewName === 'settings') loadSettingsInfo();
+    if (viewName === 'settings') {
+      loadSettingsInfo();
+      loadBrainConfig();
+    }
 
     // Living Core state morphing per workstation view
     if (!state.isGenerating && !state.isListening) {
@@ -893,28 +912,30 @@
       state.models = models;
 
       const sel = $('model-select');
-      sel.innerHTML = '';
+      if (sel) {
+        sel.innerHTML = '';
 
-      const autoOpt = document.createElement('option');
-      autoOpt.value = 'ciel-auto';
-      autoOpt.textContent = 'Auto Router (Smart Dispatch)';
-      sel.appendChild(autoOpt);
+        const autoOpt = document.createElement('option');
+        autoOpt.value = 'ciel-auto';
+        autoOpt.textContent = 'Auto Router';
+        sel.appendChild(autoOpt);
 
-      models.forEach(m => {
-        if (m.name === 'ciel-auto') return;
-        const opt = document.createElement('option');
-        opt.value = m.name;
-        opt.textContent = m.name;
-        sel.appendChild(opt);
-      });
+        models.forEach(m => {
+          if (m.name === 'ciel-auto') return;
+          const opt = document.createElement('option');
+          opt.value = m.name;
+          opt.textContent = m.name;
+          sel.appendChild(opt);
+        });
 
-      sel.value = state.selectedModel;
-      $('ollama-badge').classList.remove('offline');
-      $('ollama-status-text').textContent = 'Ollama Online';
+        sel.value = state.selectedModel;
+      }
+      if ($('ollama-badge')) $('ollama-badge').classList.remove('offline');
+      if ($('ollama-status-text')) $('ollama-status-text').textContent = 'Ollama Online';
     } catch (err) {
       console.warn('Ollama offline:', err);
-      $('ollama-badge').classList.add('offline');
-      $('ollama-status-text').textContent = 'Ollama Offline';
+      if ($('ollama-badge')) $('ollama-badge').classList.add('offline');
+      if ($('ollama-status-text')) $('ollama-status-text').textContent = 'Ollama Offline';
     }
   }
 
@@ -927,16 +948,31 @@
         const cpu = Math.round(data.cpu_percent || 0);
         const ram = Math.round(data.ram_percent || 0);
 
-        $('hud-cpu-val').textContent = `${cpu}%`;
-        $('hud-cpu-bar').style.width = `${cpu}%`;
-        $('hud-ram-val').textContent = `${ram}%`;
-        $('hud-ram-bar').style.width = `${ram}%`;
+        if ($('hud-cpu-val')) $('hud-cpu-val').textContent = `${cpu}%`;
+        if ($('hud-cpu-bar')) $('hud-cpu-bar').style.width = `${cpu}%`;
+        if ($('hud-ram-val')) $('hud-ram-val').textContent = `${ram}%`;
+        if ($('hud-ram-bar')) $('hud-ram-bar').style.width = `${ram}%`;
 
         if ($('settings-cpu-val')) $('settings-cpu-val').textContent = `${cpu}%`;
         if ($('settings-ram-val')) $('settings-ram-val').textContent = `${ram}%`;
       }
       checkWakeState();
     } catch (e) {}
+  }
+
+  function updateWelcomeHeroVisibility() {
+    const hero = $('chat-welcome-hero');
+    const feed = $('chat-feed');
+    const hasMessages = (state.messages || []).length > 0;
+    if (hero) hero.style.display = hasMessages ? 'none' : 'flex';
+    if (feed) feed.style.display = hasMessages ? 'flex' : 'none';
+  }
+
+  function scrollChatToBottom() {
+    const stage = document.querySelector('.chat-scroll-stage');
+    if (stage) stage.scrollTop = stage.scrollHeight;
+    const feed = $('chat-feed');
+    if (feed) feed.scrollTop = feed.scrollHeight;
   }
 
   // --- Markdown Safe Parser Fallback ---
@@ -1010,7 +1046,8 @@
     enhanceCodeBlocks(row);
 
     feed.appendChild(row);
-    feed.scrollTop = feed.scrollHeight;
+    updateWelcomeHeroVisibility();
+    scrollChatToBottom();
     renderMiniMessage(msg);
     return row;
   }
@@ -1116,6 +1153,9 @@
     const cielRow = renderMessage(cielMsg);
     const msgBody = cielRow.querySelector('.msg-body');
     const toolContainer = cielRow.querySelector('.tool-calls-container');
+    if (msgBody) {
+      msgBody.innerHTML = '<span class="ciel-thinking-dots">Analyzing<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></span>';
+    }
 
     // UI state adjustments with Border Beam (Libraries.dev)
     state.isGenerating = true;
@@ -1178,7 +1218,7 @@
             if (data.content) {
               cielMsg.content += data.content;
               msgBody.innerHTML = renderMarkdownSafely(cielMsg.content);
-              $('chat-feed').scrollTop = $('chat-feed').scrollHeight;
+              scrollChatToBottom();
               const miniMsgRow = $('mini-msg-' + cielMsgId);
               if (miniMsgRow) {
                 const miniBubble = miniMsgRow.querySelector('.mini-msg-bubble');
@@ -1275,30 +1315,68 @@
 
   async function saveCurrentChatSession() {
     try {
+      const firstUser = state.messages.find(m => m.role === 'user');
+      const title = (firstUser?.content || state.messages[0]?.content || 'New Conversation').slice(0, 42);
       await fetch(`/api/chats/${state.currentChatId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: state.currentChatId,
           messages: state.messages,
-          title: state.messages[0]?.content?.slice(0, 30) || 'New Conversation'
+          title
         })
+      });
+      loadSidebarChats();
+    } catch (e) {}
+  }
+
+  async function loadSidebarChats() {
+    const listEl = $('sidebar-chats-list');
+    if (!listEl) return;
+    try {
+      const res = await fetch('/api/chats');
+      if (!res.ok) return;
+      const data = await res.json();
+      const chats = (data.chats || []).slice(0, 15);
+      listEl.innerHTML = '';
+      if (!chats.length) {
+        listEl.innerHTML = '<div class="sidebar-chats-empty">No saved conversations yet</div>';
+        return;
+      }
+      chats.forEach(c => {
+        const item = document.createElement('div');
+        item.className = `sidebar-chat-item ${c.id === state.currentChatId ? 'active' : ''}`;
+        item.title = c.title || c.id;
+        item.innerHTML = `
+          <span class="sidebar-chat-title">${escapeHtml(c.title || 'New Conversation')}</span>
+          <button class="sidebar-chat-del" type="button" title="Delete conversation"><i class="fas fa-trash-alt"></i></button>
+        `;
+        item.addEventListener('click', (e) => {
+          if (e.target.closest('.sidebar-chat-del')) return;
+          loadChatSession(c.id);
+          switchView('chat');
+        });
+        item.querySelector('.sidebar-chat-del').addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if (confirm('Delete this conversation?')) {
+            await fetch(`/api/chats/${c.id}`, { method: 'DELETE' });
+            showToast('Conversation deleted', 'info');
+            if (c.id === state.currentChatId) createNewChat(true);
+            loadSidebarChats();
+          }
+        });
+        listEl.appendChild(item);
       });
     } catch (e) {}
   }
 
-  async function createNewChat() {
+  async function createNewChat(silent = false) {
     state.currentChatId = 'chat_' + Date.now();
     state.messages = [];
-    $('chat-feed').innerHTML = '';
-    showToast('Started new conversation', 'info');
-    const welcome = {
-      id: Date.now(),
-      role: 'ciel',
-      content: "Greetings Master. I am Ciel, your autonomous AI partner. How may I assist your engineering, creative, or computational endeavors today?"
-    };
-    state.messages.push(welcome);
-    renderMessage(welcome);
+    if ($('chat-feed')) $('chat-feed').innerHTML = '';
+    updateWelcomeHeroVisibility();
+    loadSidebarChats();
+    if (!silent) showToast('Started new conversation', 'info');
   }
 
   // --- CHAT HISTORY MODAL ---
@@ -1341,7 +1419,9 @@
           if (confirm('Delete this conversation?')) {
             await fetch(`/api/chats/${c.id}`, { method: 'DELETE' });
             showToast('Conversation deleted', 'info');
+            if (c.id === state.currentChatId) createNewChat(true);
             openChatHistory();
+            loadSidebarChats();
           }
         });
 
@@ -1369,6 +1449,8 @@
         const miniFeed = $('mini-chat-feed');
         if (miniFeed) miniFeed.innerHTML = '';
         state.messages.forEach(m => renderMessage(m));
+        updateWelcomeHeroVisibility();
+        loadSidebarChats();
         showToast('Loaded conversation: ' + (chatObj.title || chatId), 'success');
       } else {
         showToast('Conversation could not be found', 'warning');
@@ -1946,13 +2028,16 @@
       }
       if (grid) {
         grid.innerHTML = items.map(a => {
-          const stepBadge = Array.isArray(a.steps) && a.steps.length
-            ? `<span class="badge-ready" style="font-size:10px; margin-left:4px;">${a.steps.length} STEPS</span>` : '';
+          const stepLabel = Array.isArray(a.steps) && a.steps.length
+            ? (a.steps.length === 1 ? '1 STEP' : `${a.steps.length} STEPS`)
+            : '';
+          const stepBadge = stepLabel
+            ? `<span class="badge-ready" style="font-size:10px;">${stepLabel}</span>` : '';
           return `
           <div class="task-card">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:6px;">
               <span style="font-weight:700; color:#fff;"><i class="fas ${escapeHtml(a.icon || 'fa-robot')}" style="color:var(--cyan); margin-right:6px;"></i>${escapeHtml(a.name)}</span>
-              <div><span class="badge-ready" style="font-size:10px;">${escapeHtml((a.category || 'custom').toUpperCase())}</span>${stepBadge}</div>
+              <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;"><span class="badge-ready" style="font-size:10px;">${escapeHtml((a.category || 'custom').toUpperCase())}</span>${stepBadge}</div>
             </div>
             <p style="font-size:12px; color:var(--text-muted); margin-bottom:12px;">${escapeHtml(a.description || a.prompt)}</p>
             <div style="display:flex; gap:8px;">
@@ -2497,29 +2582,64 @@
       updateSlashCmdPopup(chatInput.value);
     });
 
-    // Starter Prompts
+    // Sidebar Collapse Persistence
+    const isCollapsed = localStorage.getItem('ciel_sidebar_collapsed') === 'true';
+    document.body.classList.toggle('sidebar-collapsed', isCollapsed);
+    if ($('btn-toggle-sidebar')) {
+      $('btn-toggle-sidebar').addEventListener('click', () => {
+        const nextCollapsed = !document.body.classList.contains('sidebar-collapsed');
+        document.body.classList.toggle('sidebar-collapsed', nextCollapsed);
+        localStorage.setItem('ciel_sidebar_collapsed', nextCollapsed ? 'true' : 'false');
+      });
+    }
+
+    // Starter Prompts & Welcome Hero Cards
     $$('.starter-pill').forEach(pill => {
       pill.addEventListener('click', () => {
         const prompt = pill.dataset.prompt;
         if (prompt) {
+          if (state.activeView !== 'chat') switchView('chat');
           $('chat-input').value = prompt;
           sendChatMessage();
         }
       });
     });
 
-    // Agent Toggle
-    $('agent-mode-toggle').addEventListener('click', () => {
-      state.agentMode = !state.agentMode;
-      const toggle = $('agent-mode-toggle');
-      if (state.agentMode) {
-        toggle.classList.add('active');
-        showToast('Autonomous Agent Tools Enabled', 'info');
-      } else {
-        toggle.classList.remove('active');
-        showToast('Agent Tools Disabled', 'info');
-      }
+    // Slash Command Trigger Button
+    if ($('btn-slash-trigger')) {
+      $('btn-slash-trigger').addEventListener('click', () => {
+        const input = $('chat-input');
+        if (!input) return;
+        if (!input.value.startsWith('/')) {
+          input.value = '/';
+        }
+        input.focus();
+        updateSlashCmdPopup(input.value);
+      });
+    }
+
+    // Automations Sub-Tab Switcher
+    $$('.subtab-btn[data-auto-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.autoTab;
+        $$('.subtab-btn[data-auto-tab]').forEach(b => b.classList.toggle('active', b === btn));
+        $$('#view-automations .subtab-panel').forEach(panel => {
+          panel.classList.toggle('active', panel.id === 'auto-tab-' + target);
+        });
+      });
     });
+
+    // Agent Toggle
+    if ($('agent-mode-toggle')) {
+      $('agent-mode-toggle').addEventListener('click', () => {
+        state.agentMode = !state.agentMode;
+        const toggle = $('agent-mode-toggle');
+        const lbl = $('agent-mode-label');
+        toggle.classList.toggle('active', state.agentMode);
+        if (lbl) lbl.textContent = state.agentMode ? 'Agent: ON' : 'Agent: OFF';
+        showToast(state.agentMode ? 'Autonomous Agent Tools Enabled' : 'Agent Tools Disabled', 'info');
+      });
+    }
 
     // Assistant Mode Selector & Personal Profile
     const modeSelect = $('assistant-mode-select');
@@ -2537,11 +2657,11 @@
     loadPersonalProfile();
 
     // Topbar Voice Controls
-        $('btn-mic').addEventListener('click', triggerVoiceInput);
+    if ($('btn-mic')) $('btn-mic').addEventListener('click', triggerVoiceInput);
     if ($('confirm-btn-yes')) $('confirm-btn-yes').addEventListener('click', handleConfirmedCommand);
     if ($('confirm-btn-wrong')) $('confirm-btn-wrong').addEventListener('click', handleRejectedCommand);
-    $('btn-toggle-wake').addEventListener('click', toggleWakeWord);
-    $('btn-toggle-tts').addEventListener('click', toggleTts);
+    if ($('btn-toggle-wake')) $('btn-toggle-wake').addEventListener('click', toggleWakeWord);
+    if ($('btn-toggle-tts')) $('btn-toggle-tts').addEventListener('click', toggleTts);
 
     // Initial Voice States & Listeners
     initTts();
@@ -2554,9 +2674,56 @@
     }
 
     // Chat History & New Chat
-    $('btn-history-chats').addEventListener('click', openChatHistory);
-    $('btn-close-history').addEventListener('click', () => $('history-modal').classList.remove('active'));
-    $('btn-new-chat').addEventListener('click', createNewChat);
+    if ($('btn-history-chats')) $('btn-history-chats').addEventListener('click', openChatHistory);
+    if ($('btn-close-history')) $('btn-close-history').addEventListener('click', () => $('history-modal').classList.remove('active'));
+    if ($('history-modal')) {
+      $('history-modal').addEventListener('click', (e) => {
+        if (e.target === $('history-modal')) $('history-modal').classList.remove('active');
+      });
+    }
+    if ($('btn-new-chat')) {
+      $('btn-new-chat').addEventListener('click', () => {
+        createNewChat(false);
+        if (state.activeView !== 'chat') switchView('chat');
+      });
+    }
+
+    // Settings Brain Button Shortcut
+    if ($('btn-open-brain-from-settings')) {
+      $('btn-open-brain-from-settings').addEventListener('click', () => {
+        const modal = $('brain-modal');
+        if (modal) {
+          modal.classList.add('active');
+          const resBox = $('brain-test-result');
+          if (resBox) resBox.style.display = 'none';
+        }
+      });
+    }
+
+    // Memory Search & Enter Submit
+    if ($('memory-search-input')) {
+      $('memory-search-input').addEventListener('input', (e) => {
+        renderMemoryGrid(e.target.value);
+      });
+    }
+    if ($('memory-add-input')) {
+      $('memory-add-input').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          addMemoryFact();
+        }
+      });
+    }
+
+    // Global Escape Key Closes Active Modals
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        ['brain-modal', 'history-modal', 'orb-picker-modal', 'memory-modal', 'voice-modal'].forEach(id => {
+          const el = $(id);
+          if (el) el.classList.remove('active');
+        });
+      }
+    });
 
     // Shutdown Button
     $('btn-shutdown').addEventListener('click', async () => {
@@ -2765,9 +2932,10 @@
       });
     }
 
-    // Initial greeting if feed is empty
+    // Initial state: load sidebar history & show welcome hero if empty
+    loadSidebarChats();
     if (!$('chat-feed').children.length) {
-      createNewChat();
+      createNewChat(true);
     }
   }
 

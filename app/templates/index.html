@@ -18,221 +18,22 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.0/marked.min.js"></script>
 
-  <!-- Ciel Studio Custom Stylesheet -->
-  <link rel="stylesheet" href="/static/css/ciel.css?v={{ version }}.10">
+  <!-- Ciel Studio Stylesheets -->
+  <link rel="stylesheet" href="/static/css/ciel.css?v={{ version }}.11">
+  <!-- Great Sage Theme Layer -->
+  <link rel="stylesheet" href="/static/css/ciel-theme.css?v={{ version }}.3">
 
-  <!-- Responsive Fullscreen & High-DPI Adaptation Styles -->
-  <style>
-    /* Ensure root app container fits 100% within the screen at all times */
-    html, body {
-      width: 100% !important;
-      height: 100% !important;
-      margin: 0 !important;
-      padding: 0 !important;
-      overflow: hidden !important;
-      box-sizing: border-box !important;
-    }
-
-    .app-container {
-      width: 100% !important;
-      height: 100% !important;
-      max-width: 100vw !important;
-      max-height: 100vh !important;
-      overflow: hidden !important;
-      box-sizing: border-box !important;
-    }
-
-    .main-area {
-      flex: 1 1 0% !important;
-      display: flex !important;
-      flex-direction: column !important;
-      width: calc(100% - var(--rail-width)) !important;
-      height: 100% !important;
-      min-height: 0 !important;
-      min-width: 0 !important;
-      overflow: hidden !important;
-      position: relative !important;
-      box-sizing: border-box !important;
-    }
-
-    .top-bar {
-      width: 100% !important;
-      max-width: 100% !important;
-      box-sizing: border-box !important;
-      overflow: hidden !important;
-      gap: 10px !important;
-      padding: 0 16px !important;
-    }
-
-    .top-bar-left {
-      flex-shrink: 0 !important;
-    }
-
-    .top-bar-center {
-      flex-shrink: 1 !important;
-      min-width: 0 !important;
-      overflow: hidden !important;
-    }
-
-    .top-bar-right {
-      flex-shrink: 0 !important;
-      display: flex !important;
-      align-items: center !important;
-      gap: 6px !important;
-    }
-
-    /* On all displays <= 1700px (including 1440px full screen, 1280px, 1240px),
-       collapse top-bar action text labels to compact icon pills so they NEVER cut off */
-    @media (max-width: 1700px) {
-      .session-selector-btn span:not(.badge-count) {
-        display: none !important;
-      }
-      .session-selector-btn {
-        padding: 6px 10px !important;
-        gap: 4px !important;
-        border-radius: var(--r-pill) !important;
-        min-width: 34px !important;
-        height: 34px !important;
-        justify-content: center !important;
-        box-sizing: border-box !important;
-      }
-    }
-
-    @media (max-width: 1280px) {
-      .top-bar {
-        padding: 0 12px !important;
-        gap: 6px !important;
-      }
-      .crumb-title {
-        display: none !important;
-      }
-      .stat-bar-mini {
-        display: none !important;
-      }
-      .telemetry-chip {
-        padding: 3px 8px !important;
-        gap: 4px !important;
-      }
-      .voice-strip {
-        padding: 2px !important;
-        gap: 1px !important;
-      }
-      .voice-btn {
-        width: 28px !important;
-        height: 28px !important;
-        font-size: 12px !important;
-      }
-    }
-
-    @media (max-width: 1050px) {
-      .top-bar-center {
-        display: none !important;
-      }
-    }
-
-    /* Pinned Chat Composer & Viewport Containment */
-    .viewport,
-    .views-wrapper {
-      flex: 1 1 0% !important;
-      display: flex !important;
-      position: relative !important;
-      width: 100% !important;
-      height: calc(100% - var(--topbar-height)) !important;
-      min-height: 0 !important;
-      min-width: 0 !important;
-      overflow: hidden !important;
-      box-sizing: border-box !important;
-    }
-
-    .chat-view {
-      display: flex !important;
-      flex-direction: column !important;
-      height: 100% !important;
-      width: 100% !important;
-      min-height: 0 !important;
-      min-width: 0 !important;
-      position: relative !important;
-      box-sizing: border-box !important;
-      overflow: hidden !important;
-      justify-content: space-between !important;
-    }
-
-    .chat-feed {
-      flex: 1 1 0% !important;
-      min-height: 0 !important;
-      overflow-y: auto !important;
-      overflow-x: hidden !important;
-      padding: 18px 24px !important;
-      display: flex !important;
-      flex-direction: column !important;
-      gap: 16px !important;
-      scroll-behavior: smooth !important;
-      box-sizing: border-box !important;
-    }
-
-    .starter-prompts-bar {
-      flex-shrink: 0 !important;
-      display: flex !important;
-      align-items: center !important;
-      gap: 8px !important;
-      padding: 0 24px 8px 24px !important;
-      overflow-x: auto !important;
-      overflow-y: hidden !important;
-      max-width: 1000px !important;
-      width: 100% !important;
-      margin: 0 auto !important;
-      box-sizing: border-box !important;
-    }
-
-    .chat-composer-box {
-      flex-shrink: 0 !important;
-      padding: 0 24px 16px 24px !important;
-      max-width: 1000px !important;
-      width: 100% !important;
-      margin: 0 auto !important;
-      box-sizing: border-box !important;
-    }
-
-    @media (max-height: 740px) {
-      .starter-prompts-bar {
-        display: none !important;
-      }
-      .chat-feed {
-        padding: 12px 18px !important;
-        gap: 10px !important;
-      }
-      .chat-composer-box {
-        padding: 0 18px 10px 18px !important;
-      }
-      .composer-glass {
-        padding: 6px 12px !important;
-      }
-    }
-  </style>
-
-  <!-- Great Sage Theme Layer (remove this line to revert to the original look) -->
-  <link rel="stylesheet" href="/static/css/ciel-theme.css?v={{ version }}.2">
-
-  <!-- Workstation Viewport Scaling Guard -->
+  <!-- Workstation Viewport Guard -->
   <script>
     (function() {
       function adaptWorkstationScale() {
-        if (document.body && document.body.classList.contains('mini-mode')) {
-          document.documentElement.style.zoom = '1';
-          return;
-        }
-        // Responsive CSS handles all scaling smoothly at 1:1 pixel sharpness.
-        // Clamp zoom to 1.0 so fonts and canvas particles remain crystal clear.
         if (document.documentElement.style.zoom !== '1') {
           document.documentElement.style.zoom = '1';
         }
       }
-
-      // Pause theme animations while Ciel is hidden/minimized to save CPU/GPU
       document.addEventListener('visibilitychange', function() {
         document.documentElement.classList.toggle('ciel-hidden', document.hidden);
       });
-
       window.addEventListener('resize', adaptWorkstationScale);
       window.addEventListener('DOMContentLoaded', adaptWorkstationScale);
       adaptWorkstationScale();
@@ -240,186 +41,231 @@
   </script>
 </head>
 <body>
-  <!-- Ambient Cosmic Background -->
+  <!-- Ambient Cosmic Great Sage Background -->
   <div class="ambient-bg"></div>
   <div class="ambient-grid"></div>
 
   <!-- Root Application Layout -->
   <div class="app-container">
-    
-    <!-- LEFT ACTIVITY RAIL -->
-    <aside class="activity-rail">
+
+    <!-- ==========================================
+         COLLAPSIBLE GREAT SAGE SIDEBAR
+         ========================================== -->
+    <aside class="activity-rail" id="activity-rail">
       <div class="rail-top">
-        <!-- Living Thinking Orb Core (Jakub Antalik 2D Particle Engine) -->
-        <div class="ciel-orb-wrapper state-breathing" id="ciel-core-wrapper" title="Ciel Living Thinking Core · Click to inspect or change Orb Mode">
-          <div class="ciel-core-orb" id="ciel-core-orb">
-            <canvas id="ciel-core-canvas" width="44" height="44"></canvas>
-            <img src="/static/favicon.png?v=8.0" alt="Ciel Emblem" class="ciel-core-emblem">
+        <!-- Brand & Living Thinking Orb Header -->
+        <div class="sidebar-header">
+          <div class="ciel-orb-wrapper state-breathing" id="ciel-core-wrapper" title="Ciel Living Thinking Core · Click to inspect cognitive state">
+            <div class="ciel-core-orb" id="ciel-core-orb">
+              <canvas id="ciel-core-canvas" width="44" height="44"></canvas>
+              <img src="/static/favicon.png?v=8.0" alt="Ciel Emblem" class="ciel-core-emblem">
+            </div>
+            <div class="orb-state-indicator" id="ciel-orb-dot" title="Mode: Breathing"></div>
           </div>
-          <div class="orb-state-indicator" id="ciel-orb-dot" title="Mode: Breathing"></div>
+
+          <div class="sidebar-brand-info">
+            <span class="sidebar-brand-name">MANAS CIEL</span>
+            <button class="sidebar-orb-status" id="hud-orb-chip" type="button" title="Inspect Living Thinking Orb cognitive states">
+              <span class="orb-pulse-mini" id="hud-orb-pulse"></span>
+              <span id="hud-orb-mode">Breathing</span>
+            </button>
+          </div>
+
+          <button class="sidebar-collapse-btn" id="btn-toggle-sidebar" type="button" title="Collapse / Expand Sidebar">
+            <i class="fas fa-angles-left"></i>
+          </button>
         </div>
 
-        <!-- Navigation Tabs -->
-        <nav class="rail-nav">
-          <button class="rail-btn active" id="nav-chat" data-view="chat" title="Chat & Agent (Alt+1)">
+        <!-- Primary Action: New Chat -->
+        <button class="sidebar-new-chat-btn" id="btn-new-chat" type="button" title="Start New Chat">
+          <i class="fas fa-plus"></i>
+          <span class="rail-label">New Chat</span>
+        </button>
+
+        <!-- Primary Navigation -->
+        <nav class="rail-nav" aria-label="Main Navigation">
+          <button class="rail-btn active" id="nav-chat" data-view="chat" type="button" title="Chat &amp; Assistant (Alt+1)">
             <i class="fas fa-comment-dots"></i>
+            <span class="rail-label">Chat</span>
           </button>
-          <button class="rail-btn" id="nav-tasks" data-view="tasks" title="Autonomous Tasks (Alt+2)">
+          <button class="rail-btn" id="nav-automations" data-view="automations" type="button" title="Automations &amp; Canva Workflows (Alt+3)">
+            <i class="fas fa-wand-magic-sparkles"></i>
+            <span class="rail-label">Automations</span>
+          </button>
+          <button class="rail-btn" id="nav-tasks" data-view="tasks" type="button" title="Autonomous Background Tasks (Alt+2)">
             <i class="fas fa-bolt"></i>
+            <span class="rail-label">Tasks</span>
             <span class="rail-badge" id="task-badge">0</span>
           </button>
-          <button class="rail-btn" id="nav-automations" data-view="automations" title="Automations & Canva Workflows (Alt+3)">
-            <i class="fas fa-wand-magic-sparkles"></i>
-          </button>
-          <button class="rail-btn" id="nav-memory" data-view="memory" title="Knowledge Vault (Alt+4)">
+          <button class="rail-btn" id="nav-memory" data-view="memory" type="button" title="Memory &amp; Knowledge Vault (Alt+4)">
             <i class="fas fa-brain"></i>
+            <span class="rail-label">Memory</span>
+            <span class="rail-count-pill" id="memory-count-badge">0</span>
+          </button>
+          <button class="rail-btn" id="nav-settings" data-view="settings" type="button" title="System Settings &amp; Brain Core (Alt+5)">
+            <i class="fas fa-sliders-h"></i>
+            <span class="rail-label">Settings</span>
           </button>
         </nav>
+
+        <!-- Embedded Recent Conversations -->
+        <div class="sidebar-chats-section">
+          <div class="sidebar-section-header">
+            <span class="sidebar-section-title">Recent Chats</span>
+            <button class="sidebar-section-action" id="btn-history-chats" type="button" title="Manage All Saved Conversations">
+              <i class="fas fa-clock-rotate-left"></i>
+              <span>All</span>
+            </button>
+          </div>
+          <div class="sidebar-chats-list" id="sidebar-chats-list">
+            <div class="sidebar-chats-empty">No saved conversations yet</div>
+          </div>
+        </div>
       </div>
 
+      <!-- Sidebar Footer: Telemetry + Compact Utility Controls -->
       <div class="rail-bottom">
-        <button class="rail-btn" id="nav-settings" data-view="settings" title="System Settings & Telemetry (Alt+5)">
-          <i class="fas fa-sliders-h"></i>
-        </button>
+        <div class="sidebar-telemetry">
+          <button class="ollama-status-badge" id="ollama-badge" type="button" title="Click to start local Ollama daemon if offline">
+            <span class="ollama-dot"></span>
+            <span class="rail-label" id="ollama-status-text">Ollama Checking</span>
+          </button>
+          <div class="sidebar-metrics-row">
+            <div class="sidebar-metric" title="Real-time Host CPU">
+              <div class="metric-meta"><span>CPU</span><span id="hud-cpu-val">0%</span></div>
+              <div class="stat-bar-mini"><div class="stat-bar-mini-fill cpu" id="hud-cpu-bar"></div></div>
+            </div>
+            <div class="sidebar-metric" title="System Memory Usage">
+              <div class="metric-meta"><span>RAM</span><span id="hud-ram-val">0%</span></div>
+              <div class="stat-bar-mini"><div class="stat-bar-mini-fill ram" id="hud-ram-bar"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sidebar-footer-actions">
+          <button class="sidebar-utility-btn" id="btn-toggle-mini-mode" type="button" title="Switch to Mini Floating Orb Companion (Alt+M)">
+            <i class="fas fa-compress-alt"></i>
+            <span class="rail-label">Mini Orb</span>
+          </button>
+          <button class="sidebar-utility-btn btn-shutdown" id="btn-shutdown" type="button" title="Safely Exit Ciel">
+            <i class="fas fa-power-off"></i>
+            <span class="rail-label">Exit</span>
+          </button>
+        </div>
       </div>
     </aside>
 
-    <!-- MAIN INTERFACE VIEWPORT -->
+    <!-- ==========================================
+         MAIN INTERFACE VIEWPORT
+         ========================================== -->
     <main class="main-area">
-      
-      <!-- TOP GLOBAL CONTROL BAR -->
+
+      <!-- SIMPLIFIED TOP GLOBAL CONTROL BAR -->
       <header class="top-bar">
         <div class="top-bar-left">
           <div class="view-breadcrumb">
             <i class="fas fa-comment-dots" id="breadcrumb-icon"></i>
-            <span class="crumb-title" id="breadcrumb-title">Chat & Copilot</span>
-          </div>
-
-          <!-- Model Switcher Pill -->
-          <div class="model-pill-container" title="Select AI Intelligence Engine">
-            <i class="fas fa-microchip model-pill-icon"></i>
-            <select class="model-select" id="model-select">
-              <option value="ciel-auto">Auto Router (Smart Dispatch)</option>
-            </select>
-          </div>
-          <!-- Brain Core Provider Pill -->
-          <button class="brain-pill-container" id="btn-brain-settings" type="button" title="Brain Core Settings (Groq 300+ t/s, Gemini, OpenAI, Ollama)">
-            <i class="fas fa-bolt" style="color: #67e8f9; font-size: 11px;"></i>
-            <span id="topbar-brain-label">Groq 70B</span>
-            <i class="fas fa-cog" style="font-size: 10px; color: #94a3b8; margin-left: 3px;"></i>
-          </button>
-        </div>
-
-        <!-- Telemetry Gauges -->
-        <div class="top-bar-center">
-          <div class="telemetry-chip" title="Real-time Host CPU">
-            <span>CPU</span>
-            <div class="stat-bar-mini">
-              <div class="stat-bar-mini-fill cpu" id="hud-cpu-bar"></div>
-            </div>
-            <span id="hud-cpu-val">0%</span>
-          </div>
-
-          <div class="telemetry-chip" title="System Memory Usage">
-            <span>RAM</span>
-            <div class="stat-bar-mini">
-              <div class="stat-bar-mini-fill ram" id="hud-ram-bar"></div>
-            </div>
-            <span id="hud-ram-val">0%</span>
-          </div>
-
-          <div class="ollama-status-badge" id="ollama-badge" title="Click to start Ollama if offline">
-            <div class="ollama-dot"></div>
-            <span id="ollama-status-text">Ollama Active</span>
-          </div>
-
-          <div class="telemetry-chip orb-chip" id="hud-orb-chip" title="Click to inspect Ciel Thinking Orb state">
-            <span class="orb-pulse-mini" id="hud-orb-pulse"></span>
-            <span id="hud-orb-mode">Breathing</span>
+            <span class="crumb-title" id="breadcrumb-title">Personal Automation Chat</span>
           </div>
         </div>
 
-        <!-- Right Voice & Session Utilities -->
         <div class="top-bar-right">
-          <!-- Voice Strip -->
-          <div class="voice-strip">
-            <button class="voice-btn" id="btn-mic" title="Voice Input / Dictation (Click to Speak / Click to Stop)">
-              <i class="fas fa-microphone"></i>
+          <!-- Unified AI Brain & Model Control -->
+          <div class="brain-control-group">
+            <button class="brain-pill-container" id="btn-brain-settings" type="button" title="Configure AI Providers &amp; API Keys (Groq, Gemini, OpenAI, Ollama)">
+              <i class="fas fa-bolt brain-pill-icon"></i>
+              <span id="topbar-brain-label">Auto Core</span>
+              <i class="fas fa-cog brain-pill-gear"></i>
             </button>
-            <button class="voice-btn" id="btn-toggle-wake" title="Wake Word 'Hey Ciel' (Click to Toggle On / Off)">
+            <div class="model-pill-inline" title="Override Local Model or Use Smart Router">
+              <select class="model-select" id="model-select" aria-label="Model Override">
+                <option value="ciel-auto">Auto Router</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Voice & Speech Controls (3 Clear Mode Toggles) -->
+          <div class="voice-strip" role="group" aria-label="Voice Controls">
+            <button class="voice-btn" id="btn-toggle-wake" type="button" title="Wake Word 'Hey Ciel' (Click to Toggle On / Off)">
               <i class="fas fa-ear-listen"></i>
+              <span class="voice-label">Hey Ciel</span>
             </button>
-            <button class="voice-btn" id="btn-toggle-tts" title="Voice Responses TTS (Click to Toggle Sound)">
+            <button class="voice-btn" id="btn-toggle-tts" type="button" title="Voice Responses TTS (Click to Toggle Sound)">
               <i class="fas fa-volume-up"></i>
             </button>
-            <button class="voice-btn" id="btn-toggle-continuous" title="Continuous Conversation: Hands-Free Follow-Up Window (Click to Toggle)">
+            <button class="voice-btn" id="btn-toggle-continuous" type="button" title="Continuous Conversation Follow-Up Window">
               <i class="fas fa-wave-square"></i>
             </button>
           </div>
-
-          <!-- Past Conversations Button -->
-          <button class="session-selector-btn" id="btn-history-chats" title="View Past Conversations">
-            <i class="fas fa-history"></i>
-            <span>History</span>
-          </button>
-
-          <!-- New Chat Button -->
-          <button class="session-selector-btn" id="btn-new-chat" title="Start New Session">
-            <i class="fas fa-plus"></i>
-            <span>New Chat</span>
-          </button>
-
-          <!-- Mini Floating Orb Companion Toggle -->
-          <button class="session-selector-btn" id="btn-toggle-mini-mode" title="Switch to Mini Floating Orb Companion (Alt+M)">
-            <i class="fas fa-compress-alt" style="color: var(--cyan);"></i>
-            <span>Mini Orb</span>
-          </button>
-
-          <!-- Long-Term Persistent Memory -->
-          <button class="session-selector-btn" id="btn-open-memory" title="View & Manage Master's Long-Term Memory">
-            <i class="fas fa-brain" style="color: #f59e0b;"></i>
-            <span>Memory</span>
-            <span class="badge-count" id="memory-count-badge" style="font-size: 10px; background: rgba(245, 158, 11, 0.2); color: #f59e0b; padding: 1px 6px; border-radius: 10px; border: 1px solid rgba(245, 158, 11, 0.4);">0</span>
-          </button>
-
-          <!-- Safe Shutdown -->
-          <button class="btn-icon-square btn-shutdown" id="btn-shutdown" title="Safely Exit Ciel">
-            <i class="fas fa-power-off"></i>
-          </button>
         </div>
       </header>
 
       <!-- VIEWPORT STACK -->
       <div class="viewport">
-        
+
         <!-- ==========================================
              VIEW 1: CHAT & DESKTOP AGENT
              ========================================== -->
         <section class="view-panel chat-view active" id="view-chat">
-          <div class="chat-feed" id="chat-feed">
-            <!-- Messages rendered dynamically -->
+          <div class="chat-scroll-stage">
+            <!-- Empty-State Welcome Hero -->
+            <div class="chat-welcome-hero" id="chat-welcome-hero">
+              <div class="welcome-emblem-ring">
+                <img src="/static/favicon.png?v=8.0" alt="Manas Ciel">
+              </div>
+              <h1 class="welcome-title">How can I assist you, Master?</h1>
+              <p class="welcome-subtitle">Ask anything naturally, type <code>/</code> for quick commands, or launch a one-click action below.</p>
+
+              <div class="welcome-cards-grid">
+                <button class="starter-pill welcome-card" type="button" data-prompt="Create a Canva presentation about AI Productivity Trends with 8 slides">
+                  <div class="welcome-card-icon"><i class="fas fa-wand-magic-sparkles" style="color: #c084fc;"></i></div>
+                  <div class="welcome-card-body">
+                    <span class="welcome-card-title">Canva Presentation</span>
+                    <span class="welcome-card-desc">Build an 8-slide deck in Brave/Chrome</span>
+                  </div>
+                </button>
+                <button class="starter-pill welcome-card" type="button" data-prompt="Take a screenshot of my screen and summarize what I am currently working on.">
+                  <div class="welcome-card-icon"><i class="fas fa-desktop" style="color: #34d399;"></i></div>
+                  <div class="welcome-card-body">
+                    <span class="welcome-card-title">Inspect My Screen</span>
+                    <span class="welcome-card-desc">Capture &amp; summarize what is open</span>
+                  </div>
+                </button>
+                <button class="starter-pill welcome-card" type="button" data-prompt="Summarize my active tasks and check workstation system telemetry">
+                  <div class="welcome-card-icon"><i class="fas fa-chart-line" style="color: #f6c453;"></i></div>
+                  <div class="welcome-card-body">
+                    <span class="welcome-card-title">Daily Briefing</span>
+                    <span class="welcome-card-desc">Review active tasks &amp; telemetry</span>
+                  </div>
+                </button>
+                <button class="starter-pill welcome-card" type="button" data-prompt="check my gmail inbox">
+                  <div class="welcome-card-icon"><i class="fas fa-envelope" style="color: #67e8f9;"></i></div>
+                  <div class="welcome-card-body">
+                    <span class="welcome-card-title">Triage Gmail</span>
+                    <span class="welcome-card-desc">Summarize unread emails cleanly</span>
+                  </div>
+                </button>
+                <button class="starter-pill welcome-card" type="button" data-prompt="check my google calendar for today">
+                  <div class="welcome-card-icon"><i class="fas fa-calendar-day" style="color: #fbbf24;"></i></div>
+                  <div class="welcome-card-body">
+                    <span class="welcome-card-title">Today's Agenda</span>
+                    <span class="welcome-card-desc">Check Calendar &amp; local .ics schedule</span>
+                  </div>
+                </button>
+                <button class="starter-pill welcome-card" type="button" data-prompt="enable focus mode">
+                  <div class="welcome-card-icon"><i class="fas fa-bolt" style="color: #38bdf8;"></i></div>
+                  <div class="welcome-card-body">
+                    <span class="welcome-card-title">Focus Mode</span>
+                    <span class="welcome-card-desc">Launch workspace focus routine</span>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <!-- Live Message Stream -->
+            <div class="chat-feed" id="chat-feed"></div>
           </div>
 
-          <!-- Starter Prompt Pills (Automation & Desktop Operator) -->
-          <div class="starter-prompts-bar">
-            <div class="starter-pill" data-prompt="Create a Canva presentation about AI Productivity Trends with 8 slides">
-              <i class="fas fa-wand-magic-sparkles" style="color: #c084fc;"></i> Canva Presentation
-            </div>
-            <div class="starter-pill" data-prompt="enable focus mode">
-              <i class="fas fa-bolt" style="color: #38bdf8;"></i> Focus Mode
-            </div>
-            <div class="starter-pill" data-prompt="Take a screenshot of my screen and summarize what I am currently working on.">
-              <i class="fas fa-desktop" style="color: #34d399;"></i> Check My Screen
-            </div>
-            <div class="starter-pill" data-prompt="Summarize my active tasks and check workstation system telemetry">
-              <i class="fas fa-tasks" style="color: #f59e0b;"></i> Daily Briefing
-            </div>
-            <div class="starter-pill" data-prompt="open youtube in brave">
-              <i class="fas fa-play-circle" style="color: #fb7185;"></i> YouTube in Brave
-            </div>
-          </div>
-
-          
           <!-- Autonomous Action HUD (Real-time Tool Pipeline Feedback) -->
           <div class="autonomous-action-hud" id="autonomous-action-hud" style="display: none;">
             <div class="hud-pulse-ring"></div>
@@ -434,31 +280,34 @@
             <button class="hud-dismiss-btn" id="btn-dismiss-hud" type="button" title="Dismiss HUD"><i class="fas fa-times"></i></button>
           </div>
 
-          <!-- Composer Box with Border Beam & Voice Glow (Libraries.dev) -->
+          <!-- Pinned Composer Box -->
           <div class="chat-composer-box" id="chat-composer-box">
             <!-- Screen Snippet Attachment Bar -->
             <div class="composer-attachment-bar" id="composer-attachment-bar" style="display: none;">
               <div class="attachment-pill">
                 <img id="attachment-thumb" src="" alt="Screen Snippet">
                 <span class="attachment-title"><i class="fas fa-desktop"></i> Screen Snippet Attached</span>
-                <button class="attachment-remove-btn" id="btn-remove-attachment" title="Remove attachment"><i class="fas fa-times"></i></button>
+                <button class="attachment-remove-btn" id="btn-remove-attachment" type="button" title="Remove attachment"><i class="fas fa-times"></i></button>
               </div>
             </div>
+
             <!-- Continuous Voice Follow-up Listening Banner -->
             <div class="voice-followup-strip" id="voice-followup-strip" style="display: none;">
               <div class="followup-wave"><span></span><span></span><span></span><span></span><span></span></div>
               <span class="followup-text">Listening for follow-up... (speak naturally, <span id="followup-timer-sec">6</span>s)</span>
-              <button class="followup-cancel-btn" id="btn-cancel-followup" title="Finish voice window"><i class="fas fa-times"></i></button>
+              <button class="followup-cancel-btn" id="btn-cancel-followup" type="button" title="Finish voice window"><i class="fas fa-times"></i></button>
             </div>
+
             <div class="voice-glow-beam" id="voice-glow-beam"></div>
             <div class="slash-cmd-popup" id="slash-cmd-popup" style="display:none;"></div>
+
             <div class="composer-glass has-border-beam" id="composer-glass">
               <div class="border-beam-glow" id="composer-border-beam"></div>
               <div class="composer-top-row">
-                <textarea 
-                  class="composer-textarea" 
-                  id="chat-input" 
-                  placeholder="Tell Ciel what to automate for you, or type / for commands... (Shift+Enter for newline)"
+                <textarea
+                  class="composer-textarea"
+                  id="chat-input"
+                  placeholder="Message Ciel, or type / for quick commands... (Shift+Enter for newline)"
                   rows="1"
                 ></textarea>
               </div>
@@ -466,27 +315,30 @@
                 <div class="composer-toggles">
                   <div class="toggle-agent-pill active" id="agent-mode-toggle" title="Allow Ciel to autonomously use computer tools">
                     <i class="fas fa-shield-alt"></i>
-                    <span>Agent Mode ON</span>
+                    <span id="agent-mode-label">Agent: ON</span>
                   </div>
-                  <select class="assistant-mode-select" id="assistant-mode-select" title="Assistant Persona Mode">
+                  <select class="assistant-mode-select" id="assistant-mode-select" title="Assistant Persona Mode" aria-label="Assistant Mode">
                     <option value="executive">Executive</option>
                     <option value="operator">Operator (Automation)</option>
                     <option value="study">Study</option>
                     <option value="companion">Companion</option>
                   </select>
+                  <button class="btn-slash-trigger" id="btn-slash-trigger" type="button" title="Browse Slash Commands">
+                    <span class="slash-key">/</span> Commands
+                  </button>
                 </div>
 
                 <div class="composer-btn-group">
-                  <button class="composer-icon-btn" id="btn-snip-screen" title="Screen Snip & Vision (Capture & Analyze Screen)">
+                  <button class="composer-icon-btn" id="btn-snip-screen" type="button" title="Capture Screen &amp; Analyze">
                     <i class="fas fa-camera"></i>
                   </button>
-                  <button class="composer-icon-btn" id="btn-composer-mic" title="Voice Dictation">
+                  <button class="composer-icon-btn" id="btn-composer-mic" type="button" title="Voice Dictation (Click to Speak)">
                     <i class="fas fa-microphone"></i>
                   </button>
-                  <button class="send-btn-circle" id="btn-send-chat" title="Send (Enter)">
+                  <button class="send-btn-circle" id="btn-send-chat" type="button" title="Send (Enter)">
                     <i class="fas fa-arrow-up"></i>
                   </button>
-                  <button class="stop-btn-circle" id="btn-stop-chat" title="Stop generating">
+                  <button class="stop-btn-circle" id="btn-stop-chat" type="button" title="Stop Generating">
                     <i class="fas fa-stop"></i>
                   </button>
                 </div>
@@ -499,111 +351,138 @@
              VIEW 2: AUTONOMOUS TASKS CENTER
              ========================================== -->
         <section class="view-panel tasks-view" id="view-tasks">
-          <div class="tasks-header">
-            <div class="section-title-group">
-              <h2><i class="fas fa-bolt" style="color: #38bdf8;"></i> Autonomous Background Tasks</h2>
-              <p>Monitor, inspect, and cancel long-running agent jobs and background workflows.</p>
+          <div class="view-inner-container">
+            <div class="tasks-header">
+              <div class="section-title-group">
+                <h2><i class="fas fa-bolt" style="color: var(--sage-cyan);"></i> Autonomous Background Tasks</h2>
+                <p>Monitor progress and cancel long-running workflows or Canva jobs.</p>
+              </div>
+              <button class="ide-action-btn" id="btn-refresh-tasks" type="button"><i class="fas fa-sync-alt"></i> Refresh</button>
             </div>
-            <button class="ide-action-btn" id="btn-refresh-tasks"><i class="fas fa-sync-alt"></i> Refresh</button>
-          </div>
-          <div class="tasks-grid" id="tasks-grid">
-            <!-- Dynamic task cards -->
+            <div class="tasks-grid" id="tasks-grid"></div>
           </div>
         </section>
 
         <!-- ==========================================
-             VIEW 3: AUTOMATIONS & CANVA WORKFLOWS
+             VIEW 3: AUTOMATIONS & CANVA WORKFLOWS (SUB-TABBED)
              ========================================== -->
         <section class="view-panel automations-view" id="view-automations">
-          <div class="tasks-header">
-            <div class="section-title-group">
-              <h2><i class="fas fa-wand-magic-sparkles" style="color: #c084fc;"></i> Automations &amp; Web Workflows</h2>
-              <p>Run autonomous browser &amp; desktop workflows (Canva presentations in Brave/Chrome, Focus Mode, custom macros).</p>
+          <div class="view-inner-container">
+            <div class="tasks-header">
+              <div class="section-title-group">
+                <h2><i class="fas fa-wand-magic-sparkles" style="color: var(--sage-gold);"></i> Automations &amp; Workflows</h2>
+                <p>Launch saved routines, connect Gmail/Calendar/Docs, build Canva decks, and schedule jobs.</p>
+              </div>
+              <button class="ide-action-btn" id="btn-refresh-automations" type="button"><i class="fas fa-sync-alt"></i> Refresh</button>
             </div>
-            <button class="ide-action-btn" id="btn-refresh-automations"><i class="fas fa-sync-alt"></i> Refresh</button>
-          </div>
 
-          <div class="settings-grid" style="margin-bottom: 18px;">
-            <div class="settings-card">
-              <div class="card-title"><i class="fas fa-desktop" style="color: #a855f7;"></i> Canva Presentation Automation (2-Phase)</div>
-              <div style="display:flex; flex-direction:column; gap:10px; margin-top:8px;">
-                <label style="font-size:12px; color:var(--text-muted);">Presentation Topic
-                  <input type="text" id="canva-topic-input" class="ide-input" placeholder="e.g. AI Productivity in 2026" style="width:100%; margin-top:4px;" />
-                </label>
-                <div style="display:flex; gap:10px;">
-                  <label style="flex:1; font-size:12px; color:var(--text-muted);">Slides
-                    <input type="number" id="canva-slides-input" class="ide-input" value="8" min="3" max="20" style="width:100%; margin-top:4px;" />
+            <!-- Great Sage Sub-Tab Navigation -->
+            <div class="subtab-bar" role="tablist">
+              <button class="subtab-btn active" type="button" data-auto-tab="routines">
+                <i class="fas fa-play-circle"></i> Routines &amp; Connectors
+              </button>
+              <button class="subtab-btn" type="button" data-auto-tab="canva">
+                <i class="fas fa-desktop"></i> Canva Studio
+              </button>
+              <button class="subtab-btn" type="button" data-auto-tab="manage">
+                <i class="fas fa-clock"></i> Create &amp; Schedule
+              </button>
+            </div>
+
+            <!-- Sub-Tab 1: Routines & Personal Connectors -->
+            <div class="subtab-panel active" id="auto-tab-routines">
+              <div class="settings-card connectors-banner-card">
+                <div class="connectors-banner-top">
+                  <div>
+                    <div class="card-title"><i class="fas fa-plug" style="color: #34d399;"></i> Personal Web &amp; Local Connectors</div>
+                    <p class="card-subline" id="connectors-status-line">Checking Brave/Chrome session and local .ics calendars...</p>
+                  </div>
+                  <div class="connectors-quick-actions">
+                    <button class="ide-action-btn" id="btn-quick-gmail" type="button"><i class="fas fa-envelope"></i> Triage Gmail</button>
+                    <button class="ide-action-btn" id="btn-quick-calendar" type="button"><i class="fas fa-calendar-day"></i> Today's Agenda</button>
+                    <button class="ide-action-btn" id="btn-quick-gdoc" type="button"><i class="fas fa-file-alt"></i> New Google Doc</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="tasks-grid" id="automations-grid">
+                <!-- Populated dynamically from /api/automations -->
+              </div>
+            </div>
+
+            <!-- Sub-Tab 2: Canva Presentation Studio -->
+            <div class="subtab-panel" id="auto-tab-canva">
+              <div class="settings-card canva-studio-card">
+                <div class="card-title"><i class="fas fa-desktop" style="color: #c084fc;"></i> Canva Presentation Automation (2-Phase)</div>
+                <p class="card-subline">Draft a clean slide outline first, then launch automated slide creation in Brave/Chrome.</p>
+                <div class="form-stack">
+                  <label class="field-label">Presentation Topic
+                    <input type="text" id="canva-topic-input" class="ide-input" placeholder="e.g. AI Productivity in 2026" />
                   </label>
-                  <label style="flex:2; font-size:12px; color:var(--text-muted);">Visual Style (optional)
-                    <input type="text" id="canva-style-input" class="ide-input" placeholder="e.g. Modern dark minimal" style="width:100%; margin-top:4px;" />
-                  </label>
+                  <div class="form-row-split">
+                    <label class="field-label" style="flex:1;">Slides
+                      <input type="number" id="canva-slides-input" class="ide-input" value="8" min="3" max="20" />
+                    </label>
+                    <label class="field-label" style="flex:2;">Visual Style (optional)
+                      <input type="text" id="canva-style-input" class="ide-input" placeholder="e.g. Modern dark minimal" />
+                    </label>
+                  </div>
+                  <div class="form-actions-row">
+                    <button class="ide-action-btn" id="btn-preview-canva-outline" type="button">
+                      <i class="fas fa-list-ol"></i> Preview Outline
+                    </button>
+                    <button class="ide-action-btn primary" id="btn-run-canva-auto" type="button">
+                      <i class="fas fa-play"></i> Build in Canva (Brave/Chrome)
+                    </button>
+                  </div>
+                  <pre id="canva-outline-preview" class="outline-preview-box" style="display:none;"></pre>
                 </div>
-                <div style="display:flex; gap:8px;">
-                  <button class="ide-action-btn" id="btn-preview-canva-outline" style="flex:1;">
-                    <i class="fas fa-list-ol"></i> Preview Outline
-                  </button>
-                  <button class="ide-action-btn primary" id="btn-run-canva-auto" style="flex:2;">
-                    <i class="fas fa-play"></i> Build in Canva (Brave/Chrome)
-                  </button>
-                </div>
-                <pre id="canva-outline-preview" style="display:none; font-size:11px; color:var(--text-primary); background:rgba(0,0,0,0.3); padding:8px; border-radius:8px; max-height:130px; overflow:auto; white-space:pre-wrap;"></pre>
               </div>
             </div>
 
-            <div class="settings-card">
-              <div class="card-title"><i class="fas fa-plus-circle" style="color: var(--cyan);"></i> Save Chained Automation Pipeline</div>
-              <div style="display:flex; flex-direction:column; gap:10px; margin-top:8px;">
-                <label style="font-size:12px; color:var(--text-muted);">Routine Name
-                  <input type="text" id="new-auto-name" class="ide-input" placeholder="e.g. Morning Workspace Setup" style="width:100%; margin-top:4px;" />
-                </label>
-                <label style="font-size:12px; color:var(--text-muted);">Action Prompt (or Step 1..N lines below)
-                  <textarea id="new-auto-prompt" class="ide-input" rows="2" placeholder="e.g. Enable focus mode and summarize my unread Gmail" style="width:100%; margin-top:4px; resize:vertical;"></textarea>
-                </label>
-                <label style="font-size:12px; color:var(--text-muted);">Chained Steps (optional, one per line)
-                  <textarea id="new-auto-steps" class="ide-input" rows="2" placeholder="Step 1: check my calendar&#10;Step 2: enable focus mode" style="width:100%; margin-top:4px; resize:vertical;"></textarea>
-                </label>
-                <button class="ide-action-btn" id="btn-save-automation">
-                  <i class="fas fa-save"></i> Save Routine
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div class="settings-grid" style="margin-bottom: 18px;">
-            <div class="settings-card">
-              <div class="card-title"><i class="fas fa-plug" style="color: #34d399;"></i> Personal Web &amp; Local Connectors</div>
-              <p style="font-size:12px; color:var(--text-muted); margin:6px 0 10px;" id="connectors-status-line">Checking Brave/Chrome session and local .ics calendars...</p>
-              <div style="display:flex; flex-wrap:wrap; gap:8px;">
-                <button class="ide-action-btn" id="btn-quick-gmail"><i class="fas fa-envelope"></i> Triage Unread Gmail</button>
-                <button class="ide-action-btn" id="btn-quick-calendar"><i class="fas fa-calendar-day"></i> Today's Agenda</button>
-                <button class="ide-action-btn" id="btn-quick-gdoc"><i class="fas fa-file-alt"></i> New Google Doc</button>
-              </div>
-            </div>
-
-            <div class="settings-card">
-              <div class="card-title"><i class="fas fa-clock" style="color: #fbbf24;"></i> Scheduled Automations</div>
-              <div style="display:flex; flex-direction:column; gap:8px; margin-top:8px;">
-                <div style="display:flex; gap:8px;">
-                  <select id="sched-automation-select" class="ide-input" style="flex:2;"></select>
-                  <select id="sched-frequency" class="ide-input" style="flex:1;">
-                    <option value="daily">Daily</option>
-                    <option value="weekdays">Weekdays</option>
-                    <option value="interval">Every N min</option>
-                  </select>
+            <!-- Sub-Tab 3: Create Chained Routines & Schedules -->
+            <div class="subtab-panel" id="auto-tab-manage">
+              <div class="settings-grid">
+                <div class="settings-card">
+                  <div class="card-title"><i class="fas fa-plus-circle" style="color: var(--cyan);"></i> Save Chained Automation Pipeline</div>
+                  <div class="form-stack">
+                    <label class="field-label">Routine Name
+                      <input type="text" id="new-auto-name" class="ide-input" placeholder="e.g. Morning Workspace Setup" />
+                    </label>
+                    <label class="field-label">Action Prompt (or Step lines below)
+                      <textarea id="new-auto-prompt" class="ide-input" rows="2" placeholder="e.g. Enable focus mode and summarize my unread Gmail"></textarea>
+                    </label>
+                    <label class="field-label">Chained Steps (optional, one per line)
+                      <textarea id="new-auto-steps" class="ide-input" rows="2" placeholder="Step 1: check my calendar&#10;Step 2: enable focus mode"></textarea>
+                    </label>
+                    <button class="ide-action-btn primary" id="btn-save-automation" type="button">
+                      <i class="fas fa-save"></i> Save Routine
+                    </button>
+                  </div>
                 </div>
-                <div style="display:flex; gap:8px;">
-                  <input type="time" id="sched-time" class="ide-input" value="08:30" style="flex:1;" />
-                  <input type="number" id="sched-interval" class="ide-input" value="60" min="5" max="1440" placeholder="Minutes" style="flex:1;" />
-                  <input type="text" id="sched-topic" class="ide-input" placeholder="Topic (optional)" style="flex:2;" />
-                  <button class="ide-action-btn primary" id="btn-add-schedule"><i class="fas fa-plus"></i> Schedule</button>
+
+                <div class="settings-card">
+                  <div class="card-title"><i class="fas fa-clock" style="color: #fbbf24;"></i> Scheduled Automations</div>
+                  <div class="form-stack">
+                    <div class="form-row-split">
+                      <select id="sched-automation-select" class="ide-input" style="flex:2;" aria-label="Routine to schedule"></select>
+                      <select id="sched-frequency" class="ide-input" style="flex:1;" aria-label="Frequency">
+                        <option value="daily">Daily</option>
+                        <option value="weekdays">Weekdays</option>
+                        <option value="interval">Every N min</option>
+                      </select>
+                    </div>
+                    <div class="form-row-split">
+                      <input type="time" id="sched-time" class="ide-input" value="08:30" style="flex:1;" aria-label="Time" />
+                      <input type="number" id="sched-interval" class="ide-input" value="60" min="5" max="1440" placeholder="Minutes" style="flex:1;" aria-label="Interval minutes" />
+                      <input type="text" id="sched-topic" class="ide-input" placeholder="Topic (optional)" style="flex:2;" aria-label="Optional topic" />
+                      <button class="ide-action-btn primary" id="btn-add-schedule" type="button"><i class="fas fa-plus"></i> Schedule</button>
+                    </div>
+                    <div id="schedules-list" class="schedules-list-box"></div>
+                  </div>
                 </div>
-                <div id="schedules-list" style="display:flex; flex-direction:column; gap:6px; max-height:140px; overflow:auto;"></div>
               </div>
             </div>
-          </div>
-
-          <div class="tasks-grid" id="automations-grid">
-            <!-- Populated dynamically from /api/automations -->
           </div>
         </section>
 
@@ -611,122 +490,145 @@
              VIEW 4: MEMORY & KNOWLEDGE VAULT
              ========================================== -->
         <section class="view-panel memory-view" id="view-memory">
-          <div class="tasks-header">
-            <div class="section-title-group">
-              <h2><i class="fas fa-brain" style="color: #38bdf8;"></i> Knowledge Vault</h2>
-              <p>Persistent facts, preferences, and workspace knowledge remembered by Ciel.</p>
+          <div class="view-inner-container">
+            <div class="tasks-header memory-header-bar">
+              <div class="section-title-group">
+                <h2><i class="fas fa-brain" style="color: var(--sage-gold);"></i> Knowledge Vault</h2>
+                <p>Persistent facts, preferences, and workstation rules remembered by Ciel.</p>
+              </div>
+              <div class="memory-toolbar">
+                <div class="memory-search-wrap">
+                  <i class="fas fa-search"></i>
+                  <input type="text" class="input-styled" id="memory-search-input" placeholder="Filter memories...">
+                </div>
+                <input type="text" class="input-styled memory-teach-input" id="memory-add-input" placeholder="Teach Ciel a new fact or preference...">
+                <button class="ide-action-btn primary" id="btn-add-memory" type="button"><i class="fas fa-plus"></i> Remember</button>
+                <button class="ide-action-btn danger-outline" id="btn-clear-memories" type="button" title="Clear all memories"><i class="fas fa-trash-alt"></i> Clear All</button>
+              </div>
             </div>
-            <div style="display: flex; gap: 8px;">
-              <input type="text" class="input-styled" id="memory-add-input" placeholder="Teach Ciel a new fact or preference..." style="width: 320px;">
-              <button class="ide-action-btn primary" id="btn-add-memory"><i class="fas fa-plus"></i> Remember</button>
-              <button class="ide-action-btn" id="btn-clear-memories" style="color: var(--rose);" title="Clear all memories"><i class="fas fa-trash-alt"></i> Clear All</button>
+            <div class="memory-grid" id="memory-grid">
+              <!-- Dynamic memories -->
             </div>
-          </div>
-          <div class="memory-grid" id="memory-grid">
-            <!-- Dynamic memories -->
           </div>
         </section>
 
         <!-- ==========================================
-             VIEW 7: SYSTEM HUD & SETTINGS
+             VIEW 5: SYSTEM HUD & SETTINGS
              ========================================== -->
         <section class="view-panel settings-view" id="view-settings">
-          <div class="section-title-group">
-            <h2><i class="fas fa-sliders-h" style="color: #38bdf8;"></i> System Architecture & Diagnostics</h2>
-            <p>Inspect local machine metrics, LLM configurations, and execution security.</p>
-          </div>
-
-          <div class="settings-grid">
-            <div class="settings-card">
-              <div class="card-title"><i class="fas fa-server"></i> Hardware Telemetry</div>
-              <div class="hud-gauge-row">
-                <span class="gauge-label">CPU Usage</span>
-                <span class="gauge-val" id="settings-cpu-val">0%</span>
-              </div>
-              <div class="hud-gauge-row">
-                <span class="gauge-label">RAM Usage</span>
-                <span class="gauge-val" id="settings-ram-val">0%</span>
-              </div>
-              <div class="hud-gauge-row">
-                <span class="gauge-label">Ciel Studio Version</span>
-                <span class="gauge-val" id="settings-version">5.4.0</span>
-              </div>
+          <div class="view-inner-container">
+            <div class="section-title-group">
+              <h2><i class="fas fa-sliders-h" style="color: var(--sage-cyan);"></i> System Settings &amp; Brain Core</h2>
+              <p>Manage AI API keys, personal profile, Ollama engine, and tool execution audit trail.</p>
             </div>
 
-            <div class="settings-card">
-              <div class="card-title"><i class="fas fa-microchip"></i> Ollama AI Daemon</div>
-              <p style="font-size: 12px; color: var(--text-muted);">
-                Local Ollama service provides fast local inference for Qwen 2.5 Coder and Qwen 3 reasoning models.
-              </p>
-              <div style="display: flex; gap: 8px; margin-top: 10px;">
-                <button class="ide-action-btn primary" id="btn-start-ollama-settings">
-                  <i class="fas fa-play"></i> Start Ollama Daemon
-                </button>
-                <button class="ide-action-btn" id="btn-purge-models" title="Unload models from memory">
-                  <i class="fas fa-broom"></i> Free VRAM
-                </button>
-              </div>
-            </div>
-
-            <div class="settings-card">
-              <div class="card-title"><i class="fas fa-user-cog"></i> Personal Profile &amp; Custom Instructions</div>
-              <div class="settings-form-grid" style="display:flex; flex-direction:column; gap:10px; margin-top:8px;">
-                <label style="font-size:12px; color:var(--text-muted);">Preferred Name / Title
-                  <input type="text" id="profile-user-name" class="ide-input" placeholder="Master" style="width:100%; margin-top:4px;" />
-                </label>
-                <label style="font-size:12px; color:var(--text-muted);">Preferred Browser
-                  <input type="text" id="profile-preferred-browser" class="ide-input" placeholder="Brave" style="width:100%; margin-top:4px;" />
-                </label>
-                <div style="display:flex; gap:10px;">
-                  <label style="flex:1; font-size:12px; color:var(--text-muted);">Default Mode
-                    <select id="profile-default-mode" class="ide-input" style="width:100%; margin-top:4px;">
-                      <option value="executive">Executive</option>
-                      <option value="operator">Operator (Automation)</option>
-                      <option value="study">Study</option>
-                      <option value="companion">Companion</option>
-                    </select>
-                  </label>
-                  <label style="flex:1; font-size:12px; color:var(--text-muted);">Response Style
-                    <select id="profile-response-style" class="ide-input" style="width:100%; margin-top:4px;">
-                      <option value="concise">Concise</option>
-                      <option value="balanced">Balanced</option>
-                      <option value="detailed">Detailed</option>
-                    </select>
-                  </label>
-                </div>
-                <label style="font-size:12px; color:var(--text-muted);">Custom Instructions
-                  <textarea id="profile-custom-instructions" class="ide-input" rows="3" placeholder="e.g., Always open links in Brave, build Canva decks with clean minimalist slides..." style="width:100%; margin-top:4px; resize:vertical;"></textarea>
-                </label>
-                <div style="display:flex; align-items:center; gap:10px;">
-                  <button class="ide-action-btn" id="btn-save-profile">
-                    <i class="fas fa-save"></i> Save Profile
+            <div class="settings-grid">
+              <!-- Featured Brain Core Card -->
+              <div class="settings-card settings-card-featured">
+                <div class="card-title"><i class="fas fa-bolt" style="color: var(--sage-cyan);"></i> Neural Brain &amp; API Keys</div>
+                <p class="card-subline" id="settings-brain-summary">Configure Groq, Google Gemini, OpenAI, or Local Ollama models and API keys.</p>
+                <div>
+                  <button class="btn-glow-primary" id="btn-open-brain-from-settings" type="button">
+                    <i class="fas fa-key"></i> Configure Providers &amp; API Keys
                   </button>
-                  <span id="profile-save-status" style="font-size:12px; color:var(--accent-cyan);"></span>
                 </div>
               </div>
-            </div>
 
-            <div class="settings-card">
-              <div class="card-title"><i class="fas fa-shield-alt"></i> Security & Permissions</div>
-              <p style="font-size: 12px; color: var(--text-muted);">
-                Autonomous Agent tool safety filters are active. Risky file and system shell executions require interactive confirmation.
-              </p>
-              <button class="ide-action-btn" id="btn-reset-permissions" style="margin-top: 10px;">
-                <i class="fas fa-undo"></i> Reset Permission Scopes
-              </button>
-            </div>
-
-            <!-- JARVIS Authority & Tool Audit Trail -->
-            <div class="settings-card" style="grid-column: 1 / -1;">
-              <div class="card-title" style="display: flex; justify-content: space-between; align-items: center;">
-                <span><i class="fas fa-shield-virus" style="color: var(--cyan);"></i> Authority & Tool Execution Audit Trail</span>
-                <button class="ide-action-btn" id="btn-refresh-audit" style="font-size: 11px; padding: 2px 8px;"><i class="fas fa-sync-alt"></i> Refresh</button>
+              <div class="settings-card">
+                <div class="card-title"><i class="fas fa-server"></i> Hardware Telemetry</div>
+                <div class="hud-gauge-row">
+                  <span class="gauge-label">CPU Usage</span>
+                  <span class="gauge-val" id="settings-cpu-val">0%</span>
+                </div>
+                <div class="hud-gauge-row">
+                  <span class="gauge-label">RAM Usage</span>
+                  <span class="gauge-val" id="settings-ram-val">0%</span>
+                </div>
+                <div class="hud-gauge-row">
+                  <span class="gauge-label">Ciel Studio Version</span>
+                  <span class="gauge-val" id="settings-version">5.4.0</span>
+                </div>
               </div>
-              <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px;">
-                Inspired by the JARVIS Authority Engine. Transparent log of all actions executed on your workstation.
-              </p>
-              <div class="audit-log-container" id="audit-log-container" style="max-height: 220px; overflow-y: auto;">
-                <div style="color: var(--text-muted); font-size: 12px; padding: 12px; text-align: center;">No tool actions recorded in this session.</div>
+
+              <div class="settings-card">
+                <div class="card-title"><i class="fas fa-microchip"></i> Ollama AI Daemon</div>
+                <p class="card-subline">
+                  Local Ollama service provides offline inference for Qwen 2.5 and Qwen 3 reasoning &amp; vision models.
+                </p>
+                <div class="form-actions-row">
+                  <button class="ide-action-btn primary" id="btn-start-ollama-settings" type="button">
+                    <i class="fas fa-play"></i> Start Ollama
+                  </button>
+                  <button class="ide-action-btn" id="btn-purge-models" type="button" title="Unload models from memory">
+                    <i class="fas fa-broom"></i> Free VRAM
+                  </button>
+                </div>
+              </div>
+
+              <div class="settings-card">
+                <div class="card-title"><i class="fas fa-shield-alt"></i> Security &amp; Permissions</div>
+                <p class="card-subline">
+                  Autonomous agent safety filters are active. Risky file and shell actions request interactive confirmation.
+                </p>
+                <div>
+                  <button class="ide-action-btn" id="btn-reset-permissions" type="button">
+                    <i class="fas fa-undo"></i> Reset Permission Scopes
+                  </button>
+                </div>
+              </div>
+
+              <div class="settings-card" style="grid-column: 1 / -1;">
+                <div class="card-title"><i class="fas fa-user-cog"></i> Personal Profile &amp; Custom Instructions</div>
+                <div class="settings-form-split">
+                  <div class="form-stack">
+                    <label class="field-label">Preferred Name / Title
+                      <input type="text" id="profile-user-name" class="ide-input" placeholder="Master" />
+                    </label>
+                    <label class="field-label">Preferred Browser
+                      <input type="text" id="profile-preferred-browser" class="ide-input" placeholder="Brave" />
+                    </label>
+                    <div class="form-row-split">
+                      <label class="field-label" style="flex:1;">Default Mode
+                        <select id="profile-default-mode" class="ide-input">
+                          <option value="executive">Executive</option>
+                          <option value="operator">Operator (Automation)</option>
+                          <option value="study">Study</option>
+                          <option value="companion">Companion</option>
+                        </select>
+                      </label>
+                      <label class="field-label" style="flex:1;">Response Style
+                        <select id="profile-response-style" class="ide-input">
+                          <option value="concise">Concise</option>
+                          <option value="balanced">Balanced</option>
+                          <option value="detailed">Detailed</option>
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+                  <div class="form-stack">
+                    <label class="field-label">Custom Instructions
+                      <textarea id="profile-custom-instructions" class="ide-input" rows="5" placeholder="e.g., Always open links in Brave, build Canva decks with clean minimalist slides..."></textarea>
+                    </label>
+                    <div class="form-actions-row">
+                      <button class="ide-action-btn primary" id="btn-save-profile" type="button">
+                        <i class="fas fa-save"></i> Save Profile
+                      </button>
+                      <span id="profile-save-status" style="font-size:12px; color:var(--sage-cyan);"></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Authority & Tool Audit Trail -->
+              <div class="settings-card" style="grid-column: 1 / -1;">
+                <div class="card-title" style="justify-content: space-between;">
+                  <span><i class="fas fa-shield-virus" style="color: var(--cyan);"></i> Authority &amp; Tool Execution Audit Trail</span>
+                  <button class="ide-action-btn" id="btn-refresh-audit" type="button"><i class="fas fa-sync-alt"></i> Refresh</button>
+                </div>
+                <p class="card-subline">Transparent log of autonomous actions executed on your workstation.</p>
+                <div class="audit-log-container" id="audit-log-container">
+                  <div class="audit-empty">No tool actions recorded in this session.</div>
+                </div>
               </div>
             </div>
           </div>
@@ -739,7 +641,6 @@
          MINI FLOATING ORB COMPANION WIDGET
          ========================================== -->
     <div class="mini-orb-widget" id="mini-orb-widget">
-      <!-- Mini Header -->
       <div class="mini-widget-header">
         <div class="mini-header-brand">
           <div class="mini-brand-dot" id="mini-brand-dot"></div>
@@ -747,19 +648,18 @@
           <span class="mini-state-badge" id="mini-state-badge">Breathing</span>
         </div>
         <div class="mini-header-actions">
-          <button class="voice-btn mini-btn" id="btn-mini-wake" title="Wake Word 'Hey Ciel' (Click to Toggle)">
+          <button class="voice-btn mini-btn" id="btn-mini-wake" type="button" title="Wake Word 'Hey Ciel'">
             <i class="fas fa-ear-listen"></i>
           </button>
-          <button class="voice-btn mini-btn" id="btn-mini-tts" title="Voice Responses TTS (Click to Toggle)">
+          <button class="voice-btn mini-btn" id="btn-mini-tts" type="button" title="Voice Responses TTS">
             <i class="fas fa-volume-up"></i>
           </button>
-          <button class="mini-btn-expand" id="btn-mini-expand" title="Expand to Full Studio Workstation (Alt+M)">
+          <button class="mini-btn-expand" id="btn-mini-expand" type="button" title="Expand to Full Studio Workstation (Alt+M)">
             <i class="fas fa-expand-alt"></i>
           </button>
         </div>
       </div>
 
-      <!-- Mini Core Visualizer -->
       <div class="mini-core-stage" id="mini-core-stage" title="Ciel Living Thinking Core · Click to cycle cognitive state">
         <div class="mini-core-orb-wrap">
           <canvas id="ciel-mini-core-canvas" width="72" height="72"></canvas>
@@ -774,33 +674,28 @@
         </div>
       </div>
 
-      <!-- Mini Conversation Feed -->
       <div class="mini-chat-feed" id="mini-chat-feed">
         <div class="mini-msg assistant">
-          <div class="mini-msg-bubble">
-            Master, I am here. Speak or type to me anytime.
-          </div>
+          <div class="mini-msg-bubble">Master, I am here. Speak or type to me anytime.</div>
         </div>
       </div>
 
-      <!-- Mini Quick Directives Strip -->
       <div class="mini-quick-chips">
-        <button class="mini-chip" data-cmd="What's on my screen?"><i class="fas fa-desktop"></i> Screen</button>
-        <button class="mini-chip" data-cmd="Start focus mode"><i class="fas fa-moon"></i> Focus</button>
-        <button class="mini-chip" data-cmd="Draw anime art of silver hair girl"><i class="fas fa-palette"></i> Draw</button>
-        <button class="mini-chip" data-cmd="Tell me a funny programming joke"><i class="fas fa-laugh"></i> Joke</button>
+        <button class="mini-chip" type="button" data-cmd="What's on my screen?"><i class="fas fa-desktop"></i> Screen</button>
+        <button class="mini-chip" type="button" data-cmd="Start focus mode"><i class="fas fa-moon"></i> Focus</button>
+        <button class="mini-chip" type="button" data-cmd="check my gmail inbox"><i class="fas fa-envelope"></i> Gmail</button>
+        <button class="mini-chip" type="button" data-cmd="check my google calendar for today"><i class="fas fa-calendar"></i> Agenda</button>
       </div>
 
-      <!-- Mini Composer Bar -->
       <div class="mini-composer-bar">
-        <button class="mini-composer-mic" id="btn-mini-snip" title="Screen Snip & Vision">
+        <button class="mini-composer-mic" id="btn-mini-snip" type="button" title="Screen Snip &amp; Vision">
           <i class="fas fa-camera"></i>
         </button>
-        <button class="mini-composer-mic" id="btn-mini-mic" title="Voice Input (Click to speak)">
+        <button class="mini-composer-mic" id="btn-mini-mic" type="button" title="Voice Input (Click to speak)">
           <i class="fas fa-microphone"></i>
         </button>
         <input type="text" class="mini-composer-input" id="mini-chat-input" placeholder="Ask Ciel anything..." autocomplete="off">
-        <button class="mini-composer-send" id="btn-mini-send" title="Send Directive">
+        <button class="mini-composer-send" id="btn-mini-send" type="button" title="Send Directive">
           <i class="fas fa-paper-plane"></i>
         </button>
       </div>
@@ -810,7 +705,7 @@
   <!-- ==========================================
        MODALS & FLOATING DIALOGS
        ========================================== -->
-  
+
   <!-- Interactive Permission Request Dialog -->
   <div class="modal-overlay" id="perm-modal">
     <div class="modal-card">
@@ -831,9 +726,9 @@
         </p>
       </div>
       <div class="modal-footer">
-        <button class="ide-action-btn" id="perm-btn-deny" style="color: var(--rose);"><i class="fas fa-ban"></i> Deny</button>
-        <button class="ide-action-btn" id="perm-btn-allow-once"><i class="fas fa-check"></i> Allow Once</button>
-        <button class="ide-action-btn primary" id="perm-btn-allow-session"><i class="fas fa-lock-open"></i> Allow for Session</button>
+        <button class="ide-action-btn" id="perm-btn-deny" type="button" style="color: var(--rose);"><i class="fas fa-ban"></i> Deny</button>
+        <button class="ide-action-btn" id="perm-btn-allow-once" type="button"><i class="fas fa-check"></i> Allow Once</button>
+        <button class="ide-action-btn primary" id="perm-btn-allow-session" type="button"><i class="fas fa-lock-open"></i> Allow for Session</button>
       </div>
     </div>
   </div>
@@ -846,27 +741,19 @@
           <i class="fas fa-shield-halved" style="color: var(--cyan);"></i>
           <span>Voice Directive Confirmation</span>
         </div>
-        <span class="perm-risk-badge low" id="confirm-badge" style="background: rgba(56, 189, 248, 0.2); color: var(--cyan); border: 1px solid rgba(56, 189, 248, 0.3);">Awaiting Confirmation</span>
+        <span class="perm-risk-badge low" id="confirm-badge">Awaiting Confirmation</span>
       </div>
       <div>
-        <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 10px;">
-          Did you say this command, Master?
-        </p>
-        <div class="perm-target-box" id="confirm-command-text" style="font-size: 16px; font-weight: 600; color: #fff; padding: 14px 18px; word-break: break-word; background: rgba(12, 18, 36, 0.85); border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 10px; text-shadow: 0 0 8px rgba(56, 189, 248, 0.5);">
-          --
-        </div>
+        <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 10px;">Did you say this command, Master?</p>
+        <div class="perm-target-box" id="confirm-command-text" style="font-size: 16px; font-weight: 600; color: #fff; padding: 14px 18px;">--</div>
         <p style="font-size: 12px; color: var(--cyan); margin-top: 10px; display: flex; align-items: center; gap: 8px;" id="confirm-status-subtext">
           <i class="fas fa-microphone-lines" style="animation: pulseRec 1.2s infinite;"></i>
           <span>Listening for "Yes" to execute, or "No" if incorrect...</span>
         </p>
       </div>
-      <div class="modal-footer" style="justify-content: flex-end; gap: 12px; margin-top: 8px;">
-        <button class="ide-action-btn" id="confirm-btn-wrong" style="color: var(--rose); border-color: rgba(244, 63, 94, 0.45); padding: 8px 16px;">
-          <i class="fas fa-times"></i> Wrong Command (No)
-        </button>
-        <button class="ide-action-btn primary" id="confirm-btn-yes" style="padding: 8px 18px;">
-          <i class="fas fa-check"></i> Confirm & Execute (Yes)
-        </button>
+      <div class="modal-footer">
+        <button class="ide-action-btn" id="confirm-btn-wrong" type="button" style="color: var(--rose);"><i class="fas fa-times"></i> Wrong Command (No)</button>
+        <button class="ide-action-btn primary" id="confirm-btn-yes" type="button"><i class="fas fa-check"></i> Confirm &amp; Execute (Yes)</button>
       </div>
     </div>
   </div>
@@ -892,17 +779,15 @@
       <div class="modal-header">
         <div class="modal-title">
           <i class="fas fa-history" style="color: var(--cyan);"></i>
-          <span>Conversation History</span>
+          <span>All Conversations</span>
         </div>
-        <button class="modal-close-btn" id="btn-close-history"><i class="fas fa-times"></i></button>
+        <button class="modal-close-btn" id="btn-close-history" type="button"><i class="fas fa-times"></i></button>
       </div>
-      <div class="history-list" id="history-list-container">
-        <!-- Rendered dynamically -->
-      </div>
+      <div class="history-list" id="history-list-container"></div>
     </div>
   </div>
 
-  <!-- Thinking Orb State Picker Popover (Libraries.dev & thinking-orbs) -->
+  <!-- Thinking Orb State Picker Modal -->
   <div class="modal-overlay" id="orb-picker-modal">
     <div class="modal-card orb-picker-card">
       <div class="modal-header">
@@ -910,88 +795,61 @@
           <i class="fas fa-brain" style="color: var(--cyan);"></i>
           <span>Living Core · Thinking Orb Cognitive States</span>
         </div>
-        <button class="modal-close-btn" id="btn-close-orb-picker"><i class="fas fa-times"></i></button>
+        <button class="modal-close-btn" id="btn-close-orb-picker" type="button"><i class="fas fa-times"></i></button>
       </div>
-      <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 14px;">
-        Pure 2D mathematical particle core inspired by Jakub Antalik. Select any active cognitive state or let Ciel automatically morph her core dynamically during autonomous execution.
+      <p style="font-size: 12px; color: var(--text-secondary);">
+        Pure 2D mathematical particle core. Select any active state or let Ciel automatically morph her core dynamically during execution.
       </p>
       <div class="orb-picker-grid" id="orb-picker-grid"></div>
     </div>
   </div>
 
-  <!-- Toast Notification Stack -->
-  <div class="toast-container" id="toast-container"></div>
-
-  <!-- Thinking Orbs 2D Particle Engine (Jakub Antalik) -->
-  <script src="/static/js/thinking-orbs.js?v={{ version }}"></script>
-  <!-- Application Script -->
-  <script src="/static/js/ciel.js?v={{ version }}"></script>
-  <style>
-    .composer-icon-btn.recording {
-      color: #fff !important;
-      background: var(--rose) !important;
-      animation: pulseRec 1s infinite;
-    }
-  </style>
-
-  <!-- ==========================================
-       LONG-TERM PERSISTENT MEMORY MODAL
-       ========================================== -->
+  <!-- Long-Term Persistent Memory Modal -->
   <div class="modal-overlay" id="memory-modal">
-    <div class="modal-content glass-card" style="max-width: 640px; width: 92%;">
+    <div class="modal-card memory-modal-card" style="max-width: 640px; width: 92%;">
       <div class="modal-header">
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <i class="fas fa-brain" style="color: #f59e0b; font-size: 18px;"></i>
-          <h3 style="margin: 0; font-size: 16px;">Master's Long-Term Persistent Memory</h3>
+        <div class="modal-title">
+          <i class="fas fa-brain" style="color: #f59e0b;"></i>
+          <span>Master's Long-Term Persistent Memory</span>
         </div>
-        <button class="modal-close" id="btn-close-memory">&times;</button>
+        <button class="modal-close-btn" id="btn-close-memory" type="button"><i class="fas fa-times"></i></button>
       </div>
-      <p style="font-size: 12px; color: var(--text-muted); margin: 6px 0 14px;">
-        Key facts, coding preferences, and workstation rules Ciel automatically remembers across all future sessions.
+      <p style="font-size: 12px; color: var(--text-muted);">
+        Key facts, preferences, and workstation rules Ciel automatically remembers across sessions.
       </p>
-      
-      <!-- Add Memory Form -->
-      <div class="memory-add-bar" style="display: flex; gap: 8px; margin-bottom: 12px;">
-        <input type="text" id="memory-input-fact" class="input-styled" placeholder="e.g. Master prefers clean Python with type annotations..." style="flex: 1;">
-        <select id="memory-select-cat" class="input-styled" style="width: 120px;">
+      <div class="memory-add-bar">
+        <input type="text" id="memory-input-fact" class="input-styled" placeholder="e.g. Master prefers minimalist Canva presentations..." style="flex: 1;">
+        <select id="memory-select-cat" class="input-styled" style="width: 130px;">
           <option value="preference">Preference</option>
           <option value="project">Project</option>
           <option value="system">Workstation</option>
           <option value="personal">Personal</option>
         </select>
-        <button class="ide-action-btn primary" id="btn-save-memory-fact" style="background: #f59e0b; color: #000; font-weight: 600; padding: 0 14px; border: none; border-radius: 6px; cursor: pointer;">
+        <button class="ide-action-btn primary" id="btn-save-memory-fact" type="button">
           <i class="fas fa-plus"></i> Save
         </button>
       </div>
-
-      <!-- Memory List -->
-      <div class="memory-list-scroll" id="memory-list-scroll" style="max-height: 340px; overflow-y: auto; margin-top: 10px; display: flex; flex-direction: column; gap: 8px;">
-        <!-- Populated dynamically -->
-      </div>
+      <div class="memory-list-scroll" id="memory-list-scroll"></div>
     </div>
   </div>
 
-
-  <!-- ==========================================
-       BRAIN & NEURAL INTELLIGENCE CORE MODAL
-       ========================================== -->
+  <!-- Brain & Neural Intelligence Core Modal -->
   <div class="modal-overlay" id="brain-modal">
     <div class="modal-card brain-modal-card">
       <div class="modal-header">
         <div class="modal-title">
           <i class="fas fa-bolt" style="color: #67e8f9;"></i>
-          <span>Neural Intelligence Core & Providers</span>
+          <span>Neural Intelligence Core &amp; Providers</span>
         </div>
-        <button class="modal-close-btn" id="btn-close-brain-modal"><i class="fas fa-times"></i></button>
+        <button class="modal-close-btn" id="btn-close-brain-modal" type="button"><i class="fas fa-times"></i></button>
       </div>
       <p class="modal-subtitle">
-        Switch between Ultra-Fast Cloud Reasoning (Groq 300+ t/s, Gemini, OpenAI) and Local Offline Ollama.
+        Switch between Ultra-Fast Cloud Reasoning (Groq, Gemini, OpenAI) and Local Offline Ollama.
       </p>
 
-      <!-- Provider Tabs -->
       <div class="brain-tabs">
         <button class="brain-tab active" data-tab="groq" type="button">
-          <i class="fas fa-bolt" style="color: #67e8f9;"></i> Groq Cloud (300+ t/s)
+          <i class="fas fa-bolt" style="color: #67e8f9;"></i> Groq Cloud
         </button>
         <button class="brain-tab" data-tab="gemini" type="button">
           <i class="fas fa-brain" style="color: #a855f7;"></i> Google Gemini
@@ -1004,7 +862,6 @@
         </button>
       </div>
 
-      <!-- Tab Content: Groq -->
       <div class="brain-tab-panel active" id="tab-panel-groq">
         <div class="brain-field">
           <label>Groq API Key (Free, 300+ tokens/sec, 0 MB RAM)</label>
@@ -1012,20 +869,19 @@
             <input type="password" id="brain-groq-key" class="styled-input" placeholder="gsk_..." autocomplete="off">
             <button class="btn-input-action" id="btn-toggle-groq-key" type="button"><i class="fas fa-eye"></i></button>
           </div>
-          <span class="field-hint">Get free key at <a href="https://console.groq.com/keys" target="_blank" style="color: #67e8f9;">console.groq.com</a>. Delivers 300 t/s with 0% CPU/RAM load.</span>
+          <span class="field-hint">Get a free key at <a href="https://console.groq.com/keys" target="_blank" style="color: #67e8f9;">console.groq.com</a>.</span>
         </div>
         <div class="brain-field">
           <label>Groq Model</label>
           <select id="brain-groq-model" class="styled-select">
             <option value="llama-3.3-70b-versatile">Llama 3.3 70B Versatile (Recommended · 300 t/s)</option>
-            <option value="qwen-2.5-32b">Qwen 2.5 32B Coder / Reasoning</option>
+            <option value="qwen-2.5-32b">Qwen 2.5 32B Reasoning</option>
             <option value="llama-3.1-8b-instant">Llama 3.1 8B Instant (Ultra-Speed · 600 t/s)</option>
             <option value="deepseek-r1-distill-llama-70b">DeepSeek R1 Distill 70B</option>
           </select>
         </div>
       </div>
 
-      <!-- Tab Content: Gemini -->
       <div class="brain-tab-panel" id="tab-panel-gemini">
         <div class="brain-field">
           <label>Google Gemini API Key</label>
@@ -1033,7 +889,7 @@
             <input type="password" id="brain-gemini-key" class="styled-input" placeholder="AIza..." autocomplete="off">
             <button class="btn-input-action" id="btn-toggle-gemini-key" type="button"><i class="fas fa-eye"></i></button>
           </div>
-          <span class="field-hint">Google AI Studio key with huge context window and high speed.</span>
+          <span class="field-hint">Google AI Studio key with large context window and multimodal vision.</span>
         </div>
         <div class="brain-field">
           <label>Gemini Model</label>
@@ -1047,7 +903,6 @@
         </div>
       </div>
 
-      <!-- Tab Content: OpenAI / OpenRouter -->
       <div class="brain-tab-panel" id="tab-panel-openai">
         <div class="brain-field">
           <label>Base URL</label>
@@ -1063,23 +918,21 @@
         </div>
       </div>
 
-      <!-- Tab Content: Ollama -->
       <div class="brain-tab-panel" id="tab-panel-ollama">
         <div class="brain-field">
           <label>Local Ollama Model</label>
           <select id="brain-ollama-model" class="styled-select">
             <option value="qwen2.5:7b">qwen2.5:7b (Best Local Automation Operator)</option>
-            <option value="qwen3:4b">qwen3:4b (Lightweight 4B · Low RAM for Brave/Canva)</option>
+            <option value="qwen3:4b">qwen3:4b (Lightweight 4B · Low RAM)</option>
             <option value="qwen2.5:1.5b">qwen2.5:1.5b (Fast Local Chat)</option>
-            <option value="hermes3:8b">hermes3:8b (Persona & Tool Calling)</option>
+            <option value="hermes3:8b">hermes3:8b (Persona &amp; Tool Calling)</option>
             <option value="qwen3:latest">qwen3:latest (Deep Reasoning)</option>
             <option value="qwen3-vl:4b">qwen3-vl:4b (Local Screen Vision)</option>
           </select>
-          <span class="field-hint">100% offline, local on CPU/GPU. Used automatically as fallback if internet drops.</span>
+          <span class="field-hint">100% offline, local on CPU/GPU. Used automatically as fallback if cloud drops.</span>
         </div>
       </div>
 
-      <!-- Active Provider Radio & Auto Fallback -->
       <div class="brain-options-row">
         <label class="checkbox-label">
           <input type="checkbox" id="brain-fallback-ollama" checked>
@@ -1087,20 +940,24 @@
         </label>
       </div>
 
-      <!-- Status & Latency Badge -->
       <div class="brain-test-result" id="brain-test-result" style="display: none;"></div>
 
-      <!-- Footer Buttons -->
       <div class="modal-footer-actions">
         <button class="btn-subtle" id="btn-test-brain" type="button">
           <i class="fas fa-network-wired"></i> Test Connection
         </button>
         <button class="btn-glow-primary" id="btn-save-brain" type="button">
-          <i class="fas fa-check"></i> Save & Activate
+          <i class="fas fa-check"></i> Save &amp; Activate
         </button>
       </div>
     </div>
   </div>
 
+  <!-- Toast Notification Stack -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- Scripts -->
+  <script src="/static/js/thinking-orbs.js?v={{ version }}"></script>
+  <script src="/static/js/ciel.js?v={{ version }}.11"></script>
 </body>
 </html>
